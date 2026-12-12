@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { beforeAll, afterAll, describe, expect, it } from 'vitest'
 import { PrismaClient } from '@prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
@@ -13,7 +14,10 @@ const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: url }),
 })
 const app = createApp(db)
-const prefix = 'm22-test-'
+const prefix = `m22-test-${randomUUID().replaceAll('-', '').slice(0, 16)}-`
+const sizeS = `${prefix}s`
+const sizeM = `${prefix}m`
+const sentinel = `${prefix}unrelated`
 let ownsFixtures = false
 beforeAll(async () => {
   const identity = await db.$queryRaw<
@@ -21,11 +25,6 @@ beforeAll(async () => {
   >`SELECT current_database() AS name`
   if (identity[0]?.name !== 'formlane_test')
     throw new Error('Unexpected test database identity')
-  if (
-    (await db.category.count({ where: { id: { startsWith: prefix } } })) ||
-    (await db.product.count({ where: { id: { startsWith: prefix } } }))
-  )
-    throw new Error('Test fixture namespace already exists')
   await db.$transaction(async (tx) => {
     await tx.category.createMany({
       data: [
@@ -40,6 +39,7 @@ beforeAll(async () => {
           slug: prefix + 'hidden',
           active: false,
         },
+        { id: prefix + 'special', name: 'Special', slug: prefix + 'special' },
       ],
     })
     await tx.productType.create({
@@ -59,12 +59,27 @@ beforeAll(async () => {
           slug: prefix + 'blue',
           hex: '#0000FF',
         },
+        {
+          id: prefix + 'hidden-color',
+          name: 'Hidden',
+          slug: prefix + 'hidden-color',
+          hex: '#AABBCC',
+        },
+        {
+          id: prefix + 'inactive-color',
+          name: 'Inactive',
+          slug: prefix + 'inactive-color',
+          hex: '#CCDDEE',
+        },
       ],
+    })
+    await tx.color.create({
+      data: { id: sentinel, name: 'Unrelated', slug: sentinel, hex: '#123456' },
     })
     await tx.size.createMany({
       data: [
-        { id: prefix + 's', name: 'Small', code: 'M22S', displayOrder: 1 },
-        { id: prefix + 'm', name: 'Medium', code: 'M22M', displayOrder: 2 },
+        { id: prefix + 's', name: 'Small', code: sizeS, displayOrder: 1 },
+        { id: prefix + 'm', name: 'Medium', code: sizeM, displayOrder: 2 },
       ],
     })
     const base = {
@@ -85,6 +100,10 @@ beforeAll(async () => {
       ['future', 'Future', { publishedAt: new Date('2999-01-01') }],
       ['hidden', 'Hidden', { categoryId: prefix + 'hidden' }],
       ['inactive', 'Inactive', {}],
+      ['percent', 'Special 50% cotton', { categoryId: prefix + 'special' }],
+      ['underscore', 'Special under_score', { categoryId: prefix + 'special' }],
+      ['backslash', 'Special back\\slash', { categoryId: prefix + 'special' }],
+      ['plain', 'Special ordinary', { categoryId: prefix + 'special' }],
     ] as const)
       await tx.product.create({
         data: {
@@ -102,8 +121,12 @@ beforeAll(async () => {
       ['draft', 'draft', 'red', 's', true, 4],
       ['archived', 'archived', 'red', 's', true, 4],
       ['future', 'future', 'red', 's', true, 4],
-      ['hidden', 'hidden', 'red', 's', true, 4],
-      ['inactive', 'inactive', 'red', 's', false, 4],
+      ['hidden', 'hidden', 'hidden-color', 's', true, 4],
+      ['inactive', 'inactive', 'inactive-color', 's', false, 4],
+      ['percent', 'percent', 'red', 's', true, 1],
+      ['underscore', 'underscore', 'red', 's', true, 1],
+      ['backslash', 'backslash', 'red', 's', true, 1],
+      ['plain', 'plain', 'red', 's', true, 1],
     ] as const) {
       await tx.productVariant.create({
         data: {
@@ -126,13 +149,50 @@ afterAll(async () => {
   try {
     if (ownsFixtures)
       await db.$transaction(async (tx) => {
-        await tx.product.deleteMany({ where: { id: { startsWith: prefix } } })
-        await tx.category.deleteMany({ where: { id: { startsWith: prefix } } })
-        await tx.productType.deleteMany({
-          where: { id: { startsWith: prefix } },
+        await tx.product.deleteMany({
+          where: {
+            id: {
+              in: [
+                'a',
+                'b',
+                'draft',
+                'archived',
+                'future',
+                'hidden',
+                'inactive',
+                'percent',
+                'underscore',
+                'backslash',
+                'plain',
+              ].map((x) => prefix + x),
+            },
+          },
         })
-        await tx.color.deleteMany({ where: { id: { startsWith: prefix } } })
-        await tx.size.deleteMany({ where: { id: { startsWith: prefix } } })
+        await tx.category.deleteMany({
+          where: {
+            id: { in: [prefix + 'cat', prefix + 'hidden', prefix + 'special'] },
+          },
+        })
+        await tx.productType.deleteMany({ where: { id: prefix + 'type' } })
+        await tx.color.deleteMany({
+          where: {
+            id: {
+              in: [
+                prefix + 'red',
+                prefix + 'blue',
+                prefix + 'hidden-color',
+                prefix + 'inactive-color',
+              ],
+            },
+          },
+        })
+        await tx.size.deleteMany({
+          where: { id: { in: [prefix + 's', prefix + 'm'] } },
+        })
+        expect(
+          await tx.color.findUnique({ where: { id: sentinel } }),
+        ).not.toBeNull()
+        await tx.color.delete({ where: { id: sentinel } })
       })
   } finally {
     await db.$disconnect()
@@ -153,11 +213,70 @@ describe('catalog API and database constraints', () => {
     expect(res.body.data.map((p: { name: string }) => p.name)).toEqual(['Beta'])
     expect(res.body.pagination).toMatchObject({ total: 2, totalPages: 2 })
   })
+  it.each([
+    ['%', 'Special 50% cotton'],
+    ['_', 'Special under_score'],
+    ['\\', 'Special back\\slash'],
+    ['sPeCiAl 50', 'Special 50% cotton'],
+  ])('treats search %s as a literal substring', async (q, expected) => {
+    const res = await request(app)
+      .get('/api/products')
+      .query({ category: prefix + 'special', q })
+    expect(res.status).toBe(200)
+    expect(res.body.pagination.total).toBe(1)
+    expect(res.body.data.map((p: { name: string }) => p.name)).toEqual([
+      expected,
+    ])
+  })
+  it('orders equal prices consistently and keeps inventory quantities private', async () => {
+    const res = await request(app)
+      .get('/api/products')
+      .query({ category: prefix + 'category', sort: 'price_asc' })
+    expect(res.body.data.map((p: { name: string }) => p.name)).toEqual([
+      'Alpha',
+      'Beta',
+    ])
+    expect(JSON.stringify(res.body)).not.toContain('quantity')
+    const empty = await request(app)
+      .get('/api/products')
+      .query({ category: prefix + 'category', q: 'not-found' })
+    expect(empty.body.pagination).toEqual({
+      page: 1,
+      limit: 12,
+      total: 0,
+      totalPages: 0,
+    })
+  })
   it('requires the same active variant to match color, size and stock', async () => {
     const res = await request(app)
       .get('/api/products')
-      .query({ color: prefix + 'blue', size: 'M22S', inStock: 'true' })
+      .query({ color: prefix + 'blue', size: sizeS, inStock: 'true' })
     expect(res.body.pagination.total).toBe(0)
+    const yes = await request(app)
+      .get('/api/products')
+      .query({
+        color: prefix + 'red',
+        size: sizeS,
+        inStock: 'true',
+        category: prefix + 'category',
+      })
+    expect(yes.body.data.map((p: { name: string }) => p.name)).toEqual([
+      'Alpha',
+    ])
+  })
+  it('rejects out-of-range price filters before database access', async () => {
+    for (const price of ['2147483648', '999999999999999999999', '-1', '1.2']) {
+      const res = await request(app)
+        .get('/api/products')
+        .query({ minPrice: price })
+      expect(res.status).toBe(400)
+      expect(res.body).toEqual({ error: 'Invalid input' })
+    }
+    for (const price of ['0', '2147483647'])
+      expect(
+        (await request(app).get('/api/products').query({ maxPrice: price }))
+          .status,
+      ).toBe(200)
   })
   it('filters price and availability with accurate totals and validates input', async () => {
     const out = await request(app)
@@ -219,6 +338,11 @@ describe('catalog API and database constraints', () => {
     ).toBe(true)
     const meta = await request(app).get('/api/products/filters')
     expect(
+      meta.body.colors.some((c: { slug: string }) =>
+        [prefix + 'hidden-color', prefix + 'inactive-color'].includes(c.slug),
+      ),
+    ).toBe(false)
+    expect(
       meta.body.colors.some((c: { slug: string }) => c.slug === prefix + 'red'),
     ).toBe(true)
     expect(
@@ -226,28 +350,53 @@ describe('catalog API and database constraints', () => {
         .body.data,
     ).toEqual([])
   })
-  it('rejects duplicate SKUs, duplicate variant combinations and invalid prices and stock', async () => {
+  it('enforces database constraints independently', async () => {
     const variant = {
       productId: prefix + 'a',
       colorId: prefix + 'red',
       sizeId: prefix + 's',
     }
     await expect(
-      db.productVariant.create({ data: { ...variant, sku: prefix + 'as' } }),
-    ).rejects.toThrow()
+      db.productVariant.create({
+        data: { ...variant, sizeId: prefix + 'm', sku: prefix + 'as' },
+      }),
+    ).rejects.toMatchObject({ code: 'P2002' })
     await expect(
       db.productVariant.create({
         data: { ...variant, sku: prefix + 'unique' },
       }),
-    ).rejects.toThrow()
+    ).rejects.toMatchObject({ code: 'P2002' })
     await expect(
       db.inventory.update({
         where: { variantId: prefix + 'as' },
         data: { quantity: -1 },
       }),
     ).rejects.toThrow()
+    for (const price of [-1, 0])
+      await expect(
+        db.product.update({ where: { id: prefix + 'a' }, data: { price } }),
+      ).rejects.toThrow()
     await expect(
-      db.product.update({ where: { id: prefix + 'a' }, data: { price: 0 } }),
+      db.color.update({
+        where: { id: prefix + 'red' },
+        data: { hex: 'invalid' },
+      }),
     ).rejects.toThrow()
+    expect(
+      (
+        await db.color.update({
+          where: { id: prefix + 'red' },
+          data: { hex: '#ABCDEF' },
+        })
+      ).hex,
+    ).toBe('#ABCDEF')
+    expect(
+      (
+        await db.inventory.update({
+          where: { variantId: prefix + 'am' },
+          data: { quantity: 0 },
+        })
+      ).quantity,
+    ).toBe(0)
   })
 })
