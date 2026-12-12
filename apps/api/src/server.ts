@@ -6,7 +6,7 @@ import { PrismaPg } from '@prisma/adapter-pg'
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: config.DATABASE_URL }),
 })
-const server = createApp().listen(config.PORT, () =>
+const server = createApp().listen(config.PORT, config.HOST, () =>
   console.log(`API listening on port ${config.PORT}`),
 )
 let stopping = false
