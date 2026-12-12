@@ -9,8 +9,11 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --exclude 'test/*.integration.test.ts'",
-    "test:integration": "vitest run test/*.integration.test.ts",
-    "db:generate": "prisma generate"
+    "test:integration": "npm run db:migrate:test && vitest run test/*.integration.test.ts",
+    "db:generate": "prisma generate",
+    "db:seed": "tsx scripts/seed.ts",
+    "db:migrate:test": "tsx scripts/migrate-test.ts",
+    "db:migrate": "prisma migrate deploy"
   },
   "dependencies": {
     "@prisma/client": "7.10.1",
