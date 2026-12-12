@@ -9,7 +9,7 @@ All prices are integer PHP centavos: `149000` represents PHP 1,490. Public produ
 - `GET /api/products/:slug` returns `{ "data": { "name": "Cotton Shirt", "slug": "cotton-shirt", "price": 149000, "currency": "PHP", ... } }`. Details include description, materials, care instructions, ordered images, colors, ordered sizes, variants and availability. Each variant identifies its color and size; no stock count is returned. Hidden and unknown products return 404.
 - `GET /api/categories` returns `{ "data": [{ "name": "Women", "slug": "women" }] }` for categories with public products.
 
-Seed image paths are reserved paths for future product photography; image files are not yet supplied.
+Seed image paths correspond to the storefront’s bundled product photography; the image path is still supplied by the API.
 
 ## Listing parameters
 

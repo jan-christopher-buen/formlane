@@ -22,7 +22,7 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 
 ## Acceptance criteria
 
-- A visitor can load the application on mobile and desktop and receive a visible API connectivity status.
+- A visitor can browse the storefront and public catalog on mobile and desktop, including search and product availability.
 - `GET /api/health` returns HTTP 200 with `{"status":"ok"}`; an unknown route returns JSON with HTTP 404.
 - Unit tests run without a database; database integration tests use a separate test database.
 - In the planned MVP, a customer can select an in-stock variant, add it to a cart, and complete a sandbox order; an administrator can update inventory and inspect that order. Exact eligibility and fulfillment rules require product decisions.
@@ -30,12 +30,12 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 ## Scope and roadmap
 
 1. Workspace, API, database configuration, tests, and documentation (complete).
-2. Catalog, variants, and inventory (current milestone: read-only API).
-3. Authentication, cart, and wishlist.
-4. Sandbox checkout, discounts, and orders.
-5. Administrative management, hardening, and deployment.
+2. Catalog, variants, and inventory (read-only API complete).
+3. Responsive storefront and product discovery (current milestone).
+4. Authentication, cart, and wishlist.
+5. Sandbox checkout, discounts, orders, administration, and deployment.
 
-The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. The current milestone includes a read-only catalog API; storefront, purchasing and administration remain outside scope.
+The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. The current milestone includes a read-only storefront and catalog API; purchasing and administration remain outside scope.
 
 ## Assumptions and open decisions
 

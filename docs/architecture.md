@@ -2,7 +2,7 @@
 
 ## System and boundaries
 
-The npm workspace separates `apps/web`, a React/Vite client, from `apps/api`, an Express service. The browser calls `/api/health`; Vite proxies `/api` to the API during development. Express owns HTTP handling and validation, while Prisma provides a typed boundary to PostgreSQL. The API health route is intentionally independent of the database. Configuration is validated at startup. The catalog router validates input, queries PostgreSQL through a shared Prisma client, and maps explicit public response objects.
+The npm workspace separates `apps/web`, a React/Vite client, from `apps/api`, an Express service. The storefront requests catalog data through `/api`; Vite proxies those requests to the API during development. Product photography is served as static optimized WebP assets. Express owns HTTP handling and validation, while Prisma provides a typed boundary to PostgreSQL. The API health route is intentionally independent of the database. Configuration is validated at startup. The catalog router validates input, queries PostgreSQL through a shared Prisma client, and maps explicit public response objects.
 
 ## Technology choices and data flow
 

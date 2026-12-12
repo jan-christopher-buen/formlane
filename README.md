@@ -1,10 +1,10 @@
 # Formlane
 
-Formlane is a fashion e-commerce application in development, designed as a portfolio project to demonstrate a maintainable full-stack architecture. The current milestone provides a read-only product catalog API and relational database; the storefront and commerce features are planned, not yet implemented.
+Formlane is a fashion e-commerce application in development, designed as a portfolio project to demonstrate a maintainable full-stack architecture. The application pairs a responsive fashion storefront with a read-only product catalog API and relational database.
 
 ## Current status
 
-The repository contains a responsive branded shell, a read-only catalog API with search and filtering, PostgreSQL migrations and development seed data, automated tests, and CI. The storefront, accounts, carts, checkout, orders, and administration are future work.
+The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Wishlist, shopping bag, accounts, checkout, orders, and administration are planned.
 
 ## Stack
 
@@ -75,4 +75,10 @@ Run from the repository root:
 - `npm run db:migrate:test` validates the isolated test target and applies migrations.
 - `npm run test:integration` runs the database connectivity test using `TEST_DATABASE_URL`; see the setup instructions above.
 
-Image paths in seed data are conventions for future photography; image files are not included. See the [catalog API](docs/catalog-api.md), [requirements](docs/requirements.md) and [architecture](docs/architecture.md) for scope and design decisions.
+Optimized catalog and editorial photography is included. Some catalog colors do not have separate photography, and the woven belt has no confirmed model view. See the [catalog API](docs/catalog-api.md), [requirements](docs/requirements.md) and [architecture](docs/architecture.md) for scope and design decisions.
+
+## Image optimization
+
+Production WebP images are committed under `apps/web/public/images`. To regenerate them from the original source set, run `node apps/web/scripts/optimize-images.mjs /path/to/formlane-assets`. The source mapping is maintained in `apps/web/scripts/image-sources.json`; Sharp is a development-only dependency. The script produces responsive sizes without enlarging originals and updates the local image manifest. Original files are not required to run or build the application.
+
+For production hosting, configure the web server to serve `index.html` for storefront routes and proxy `/api` to the API.
