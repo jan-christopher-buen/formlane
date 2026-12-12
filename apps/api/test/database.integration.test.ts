@@ -14,8 +14,8 @@ afterAll(() => prisma.$disconnect())
 describe('database connectivity', () => {
   it('connects to the isolated test database', async () => {
     const result = await prisma.$queryRaw<
-      Array<{ value: number }>
-    >`SELECT 1 AS value`
-    expect(result[0]?.value).toBe(1)
+      Array<{ database: string }>
+    >`SELECT current_database() AS database`
+    expect(result[0]?.database).toBe('formlane_test')
   })
 })
