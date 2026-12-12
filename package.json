@@ -17,7 +17,10 @@
     "format:check": "prettier --check .",
     "test": "npm run test --workspaces --if-present",
     "test:integration": "npm run test:integration -w @formlane/api",
-    "db:generate": "npm run db:generate -w @formlane/api"
+    "db:generate": "npm run db:generate -w @formlane/api",
+    "db:seed": "npm run db:seed -w @formlane/api",
+    "db:migrate": "npm run db:migrate -w @formlane/api",
+    "db:migrate:test": "npm run db:migrate:test -w @formlane/api"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

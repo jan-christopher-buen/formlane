@@ -1,10 +1,10 @@
 # Formlane
 
-Formlane is a fashion e-commerce application in development, designed as a portfolio project to demonstrate a maintainable full-stack architecture. The current milestone establishes the workspace and application foundation; the storefront and commerce features are planned, not yet implemented.
+Formlane is a fashion e-commerce application in development, designed as a portfolio project to demonstrate a maintainable full-stack architecture. The current milestone provides a read-only product catalog API and relational database; the storefront and commerce features are planned, not yet implemented.
 
 ## Current status
 
-The repository contains a responsive branded shell with API connectivity status, an Express health endpoint, PostgreSQL and Prisma configuration, automated tests, and CI. Product browsing, accounts, carts, checkout, orders, and administration are future work.
+The repository contains a responsive branded shell, a read-only catalog API with search and filtering, PostgreSQL migrations and development seed data, automated tests, and CI. The storefront, accounts, carts, checkout, orders, and administration are future work.
 
 ## Stack
 
@@ -48,7 +48,7 @@ Compose binds both database ports to 127.0.0.1 only. With ports 5432 and 5433 av
 
 ### Run the application
 
-Run `npm run db:generate`, then `npm run dev`. Open the Vite URL shown in the terminal (normally http://localhost:5173); the API runs on port 3001. Both servers bind to loopback by default. To permit external development access intentionally, set `HOST=0.0.0.0` for the API and run `npm run dev -w @formlane/web -- --host 0.0.0.0` for Vite; restrict access appropriately. The database currently has no business models or migrations. The API health endpoint reports process health, not database health.
+Run `npm run db:generate`, `npm run db:migrate`, and `npm run db:seed`, then `npm run dev`. Migrations use `prisma migrate deploy` and do not require a shadow database. The seed is limited to local development databases and can be run repeatedly; it updates product descriptions, materials and care instructions for seed-owned products without resetting inventory. Open the Vite URL shown in the terminal (normally http://localhost:5173); the API runs on port 3001. Both servers bind to loopback by default. To permit external development access intentionally, set `HOST=0.0.0.0` for the API and run `npm run dev -w @formlane/web -- --host 0.0.0.0` for Vite; restrict access appropriately. The API health endpoint reports process health, not database health.
 
 To run the integration test, load the development and test environment files into your shell and run:
 
@@ -60,7 +60,7 @@ set +a
 npm run test:integration
 ```
 
-Both `DATABASE_URL` and `TEST_DATABASE_URL` must be valid PostgreSQL URLs with explicit hosts. The test URL must name `formlane_test`, while the development URL must name a different database; only a single `schema` query parameter is supported. The integration test checks the connected database name with a read-only query. These checks do not prove server identity or role permissions: use dedicated credentials and database access controls as described above. Avoid sourcing environment files from untrusted sources.
+Both `DATABASE_URL` and `TEST_DATABASE_URL` must be valid PostgreSQL URLs with explicit hosts and the public schema. Write-capable test operations require a loopback test host. The test URL must name `formlane_test`, while the development URL must name a different database; only a single `schema` query parameter is supported. The integration command validates the target, verifies the connected database name, applies migrations, and runs tests using scoped fixtures. These checks do not prove server identity or role permissions: use dedicated credentials and database access controls as described above. Avoid sourcing environment files from untrusted sources.
 
 ## Scripts
 
@@ -71,6 +71,8 @@ Run from the repository root:
 - `npm test` runs unit tests without external services.
 - `npm run format` and `npm run format:check` apply or check formatting.
 - `npm run db:generate` generates the Prisma client.
+- `npm run db:migrate` applies committed migrations to the configured database; `npm run db:seed` populates local development data.
+- `npm run db:migrate:test` validates the isolated test target and applies migrations.
 - `npm run test:integration` runs the database connectivity test using `TEST_DATABASE_URL`; see the setup instructions above.
 
-See [requirements](docs/requirements.md) and [architecture](docs/architecture.md) for scope and design decisions.
+Image paths in seed data are conventions for future photography; image files are not included. See the [catalog API](docs/catalog-api.md), [requirements](docs/requirements.md) and [architecture](docs/architecture.md) for scope and design decisions.

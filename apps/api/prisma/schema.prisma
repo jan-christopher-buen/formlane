@@ -5,3 +5,106 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+model Category {
+  id           String    @id @default(cuid())
+  name         String
+  slug         String    @unique
+  displayOrder Int       @default(0)
+  active       Boolean   @default(true)
+  products     Product[]
+}
+
+model ProductType {
+  id       String    @id @default(cuid())
+  name     String
+  slug     String    @unique
+  products Product[]
+}
+
+model Product {
+  id               String           @id @default(cuid())
+  name             String
+  slug             String           @unique
+  description      String
+  materials        String
+  careInstructions String
+  price            Int
+  status           ProductStatus    @default(DRAFT)
+  categoryId       String
+  category         Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  productTypeId    String
+  productType      ProductType      @relation(fields: [productTypeId], references: [id], onDelete: Restrict)
+  publishedAt      DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  variants         ProductVariant[]
+  images           ProductImage[]
+
+  @@index([status, publishedAt, id])
+  @@index([categoryId])
+  @@index([productTypeId])
+  @@index([price, id])
+}
+
+model Color {
+  id       String           @id @default(cuid())
+  name     String
+  slug     String           @unique
+  hex      String
+  variants ProductVariant[]
+  images   ProductImage[]
+}
+
+model Size {
+  id           String           @id @default(cuid())
+  name         String
+  code         String           @unique
+  displayOrder Int              @default(0)
+  variants     ProductVariant[]
+}
+
+model ProductVariant {
+  id        String    @id @default(cuid())
+  productId String
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku       String    @unique
+  colorId   String
+  color     Color     @relation(fields: [colorId], references: [id], onDelete: Restrict)
+  sizeId    String
+  size      Size      @relation(fields: [sizeId], references: [id], onDelete: Restrict)
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  inventory Inventory?
+
+  @@unique([productId, colorId, sizeId])
+  @@index([colorId, sizeId, active])
+}
+
+model Inventory {
+  id        String         @id @default(cuid())
+  variantId String         @unique
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  quantity  Int            @default(0)
+  updatedAt DateTime       @updatedAt
+}
+
+model ProductImage {
+  id           String  @id @default(cuid())
+  productId    String
+  product      Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  colorId      String?
+  color        Color?  @relation(fields: [colorId], references: [id], onDelete: Restrict)
+  path         String
+  alt          String
+  displayOrder Int     @default(0)
+
+  @@index([productId, displayOrder])
+}

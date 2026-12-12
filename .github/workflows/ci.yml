@@ -33,5 +33,6 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - run: npm run test:integration
+      - name: Apply guarded test migrations and run integration tests
+        run: npm run test:integration
       - run: npm run build

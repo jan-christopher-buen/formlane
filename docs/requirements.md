@@ -29,13 +29,13 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 
 ## Scope and roadmap
 
-1. Workspace, API, database configuration, tests, and documentation (current milestone).
-2. Catalog, variants, and inventory.
+1. Workspace, API, database configuration, tests, and documentation (complete).
+2. Catalog, variants, and inventory (current milestone: read-only API).
 3. Authentication, cart, and wishlist.
 4. Sandbox checkout, discounts, and orders.
 5. Administrative management, hardening, and deployment.
 
-The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. The current milestone excludes all commerce business features.
+The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. The current milestone includes a read-only catalog API; storefront, purchasing and administration remain outside scope.
 
 ## Assumptions and open decisions
 
