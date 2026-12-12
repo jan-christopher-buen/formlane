@@ -1,75 +1,30 @@
-import { useEffect, useState } from 'react'
-import styles from './App.module.css'
+import type { ReactNode } from 'react'
+import { Header } from './components/Header'
+import { Footer } from './components/Footer'
+import { Home } from './pages/Home'
+import { Collection } from './pages/Collection'
+import { ProductPage } from './pages/ProductPage'
+import { NotFound } from './pages/NotFound'
 
-type Status = 'checking' | 'connected' | 'unavailable'
-export function App() {
-  const [status, setStatus] = useState<Status>('checking')
-  useEffect(() => {
-    const controller = new AbortController()
-    let active = true
-    const timeout = window.setTimeout(() => {
-      if (active) {
-        active = false
-        controller.abort()
-        setStatus('unavailable')
-      }
-    }, 5000)
-    fetch('/api/health', { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error('API unavailable')
-        const data: unknown = await response.json()
-        if (
-          typeof data !== 'object' ||
-          data === null ||
-          !('status' in data) ||
-          data.status !== 'ok'
-        )
-          throw new Error('Invalid response')
-        if (active) setStatus('connected')
-      })
-      .catch(() => {
-        if (active) setStatus('unavailable')
-      })
-      .finally(() => window.clearTimeout(timeout))
-    return () => {
-      active = false
-      window.clearTimeout(timeout)
-      controller.abort()
-    }
-  }, [])
+function Layout({ children }: { children: ReactNode }) {
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <a href="/" className={styles.brand}>
-          FORMLANE<span>.</span>
-        </a>
-        <span className={styles.label}>A fashion experience in the making</span>
-      </header>
-      <main className={styles.main}>
-        <p className={styles.eyebrow}>Thoughtfully built · Est. 2026</p>
-        <h1>
-          Good style starts
-          <br />
-          <em>with intention.</em>
-        </h1>
-        <p className={styles.description}>
-          Formlane is taking shape. We’re building a considered space for
-          discovering pieces you’ll want to wear again and again.
-        </p>
-        <div className={styles.rule} />
-        <p className={styles.status} role="status">
-          <span className={styles.dot} data-status={status} />
-          {status === 'checking'
-            ? 'Checking connection'
-            : status === 'connected'
-              ? 'API connected'
-              : 'API unavailable'}
-        </p>
-      </main>
-      <footer className={styles.footer}>
-        <span>© {new Date().getFullYear()} Formlane</span>
-        <span>Made for what’s next.</span>
-      </footer>
-    </div>
+    <>
+      <Header />
+      <main id="main">{children}</main>
+      <Footer />
+    </>
   )
+}
+export function App() {
+  const path = window.location.pathname
+  let page: ReactNode
+  if (path === '/') page = <Home />
+  else if (path === '/shop') page = <Collection />
+  else if (path === '/search') page = <Collection searching />
+  else if (/^\/collections\/(women|men|accessories)$/.test(path))
+    page = <Collection category={path.split('/')[2]} />
+  else if (/^\/products\/[a-z0-9-]+$/.test(path))
+    page = <ProductPage slug={decodeURIComponent(path.split('/')[2]!)} />
+  else page = <NotFound />
+  return <Layout>{page}</Layout>
 }

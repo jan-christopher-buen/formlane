@@ -1,0 +1,138 @@
+import { useEffect, useRef, useState } from 'react'
+import styles from '../App.module.css'
+
+function Icon({
+  name,
+}: {
+  name: 'search' | 'heart' | 'bag' | 'menu' | 'close'
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {name === 'search' ? (
+        <>
+          <circle cx="10.5" cy="10.5" r="7.5" />
+          <path d="m16 16 5 5" />
+        </>
+      ) : name === 'heart' ? (
+        <path d="M20.8 4.8a5.5 5.5 0 0 0-7.8 0L12 5.9l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.4a5.5 5.5 0 0 0 0-7.8Z" />
+      ) : name === 'bag' ? (
+        <>
+          <path d="M4 8h16l1 13H3L4 8Z" />
+          <path d="M8 9V6a4 4 0 0 1 8 0v3" />
+        </>
+      ) : name === 'menu' ? (
+        <path d="M3 6h18M3 12h18M3 18h18" />
+      ) : (
+        <path d="M5 5l14 14M19 5 5 19" />
+      )}
+    </svg>
+  )
+}
+export function Header() {
+  const [panel, setPanel] = useState<'menu' | 'search' | null>(null)
+  const menu = panel === 'menu'
+  const search = panel === 'search'
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const searchButton = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        if (search) searchButton.current?.focus()
+        else if (menu) menuButton.current?.focus()
+        setPanel(null)
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [menu, search])
+  useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 700px)')
+    const close = () => setPanel(null)
+    media?.addEventListener('change', close)
+    return () => media?.removeEventListener('change', close)
+  }, [])
+  return (
+    <>
+      <a className={styles.skip} href="#main">
+        Skip to content
+      </a>
+      <header className={styles.header}>
+        <button
+          className={`${styles.icon} ${styles.menuButton}`}
+          ref={menuButton}
+          aria-label={menu ? 'Close menu' : 'Open menu'}
+          aria-expanded={menu}
+          aria-controls="mobile-navigation"
+          onClick={() => setPanel(menu ? null : 'menu')}
+        >
+          <Icon name={menu ? 'close' : 'menu'} />
+        </button>
+        <a href="/" className={styles.logo}>
+          FORMLANE
+        </a>
+        <nav
+          className={`${styles.nav} ${menu ? styles.navOpen : ''}`}
+          id="mobile-navigation"
+          aria-label="Main navigation"
+        >
+          <a href="/collections/women">Women</a>
+          <a href="/collections/men">Men</a>
+          <a href="/collections/accessories">Accessories</a>
+        </nav>
+        <div className={styles.actions}>
+          <button
+            className={styles.icon}
+            aria-label="Search"
+            ref={searchButton}
+            aria-expanded={search}
+            aria-controls="search-form"
+            onClick={() => setPanel(search ? null : 'search')}
+          >
+            <Icon name="search" />
+          </button>
+          <button
+            className={styles.icon}
+            aria-label="Wishlist coming soon"
+            title="Wishlist coming soon"
+            disabled
+          >
+            <Icon name="heart" />
+          </button>
+          <button
+            className={styles.icon}
+            aria-label="Shopping bag coming soon"
+            title="Shopping bag coming soon"
+            disabled
+          >
+            <Icon name="bag" />
+          </button>
+        </div>
+      </header>
+      {search && (
+        <form className={styles.searchBar} id="search-form" action="/search">
+          <label htmlFor="site-search">Search the collection</label>
+          <input
+            id="site-search"
+            name="q"
+            type="search"
+            required
+            maxLength={100}
+            pattern=".*\S.*"
+            title="Enter a search term"
+            autoFocus
+            placeholder="What are you looking for?"
+          />
+          <button type="submit">Search</button>
+        </form>
+      )}
+    </>
+  )
+}

@@ -1,92 +1,301 @@
-import { act, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App'
+import { filterQuery, price } from './api'
 
-describe('application shell', () => {
-  it('renders the brand and checking state', () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => new Promise(() => {})),
-    )
+const product = {
+  name: 'Cotton Shirt',
+  slug: 'cotton-shirt',
+  price: 149000,
+  currency: 'PHP',
+  image: {
+    path: '/images/products/cotton-shirt/main.webp',
+    alt: 'Cotton shirt',
+  },
+  available: true,
+  category: { name: 'Women', slug: 'women' },
+  productType: { name: 'Shirts', slug: 'shirts' },
+}
+const listing = {
+  data: [product],
+  pagination: { page: 1, limit: 12, total: 1, totalPages: 1 },
+}
+const color = { name: 'Ink', slug: 'ink', hex: '#111111' }
+const detail = {
+  ...product,
+  description: 'A cotton shirt',
+  materials: 'Cotton',
+  careInstructions: 'Wash cold',
+  images: [{ path: product.image.path, alt: 'Cotton shirt', color: null }],
+  colors: [color],
+  sizes: [
+    { name: 'Small', code: 'S' },
+    { name: 'Medium', code: 'M' },
+  ],
+  variants: [
+    { id: 'a', color, size: { name: 'Small', code: 'S' }, available: true },
+    { id: 'b', color, size: { name: 'Medium', code: 'M' }, available: false },
+  ],
+}
+const filters = {
+  categories: [product.category],
+  types: [product.productType],
+  colors: [color],
+  sizes: detail.sizes,
+}
+function mockApi() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: async () =>
+          url.includes('/filters')
+            ? filters
+            : url.includes('/products/cotton-shirt')
+              ? { data: detail }
+              : listing,
+      }),
+    ),
+  )
+}
+afterEach(() => {
+  window.history.replaceState({}, '', '/')
+})
+describe('storefront', () => {
+  it('renders the homepage and API-driven product cards', async () => {
+    mockApi()
     render(<App />)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Good style starts',
+      'Everyday Forms',
     )
-    expect(screen.getByRole('status')).toHaveTextContent('Checking connection')
+    expect(await screen.findByText('Cotton Shirt')).toBeInTheDocument()
+    expect(screen.getByText(price(149000))).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /shop collection/i }),
+    ).toHaveAttribute('href', '/shop')
+    expect(screen.getAllByRole('link', { name: 'Women' })[0]).toHaveAttribute(
+      'href',
+      '/collections/women',
+    )
   })
-  it('shows a connected API', async () => {
+  it('formats peso prices including centavos', () => {
+    expect(price(149000)).toContain('1,490')
+    expect(price(7950)).toContain('79.50')
+  })
+  it('opens search and mobile navigation with keyboard controls', () => {
+    mockApi()
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+    expect(screen.getByRole('button', { name: 'Close menu' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    )
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Open menu' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    expect(
+      screen.getByRole('searchbox', { name: 'Search the collection' }),
+    ).toHaveFocus()
+  })
+  it('uses collection URL state for API filtering, sorting and pagination', async () => {
+    window.history.pushState(
+      {},
+      '',
+      '/collections/women?color=ink&sort=price_asc&page=2',
+    )
+    mockApi()
+    render(<App />)
+    await screen.findByText('Cotton Shirt')
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(
+          ([url]) =>
+            String(url).includes('color=ink') &&
+            String(url).includes('category=women') &&
+            String(url).includes('page=2'),
+        ),
+    ).toBe(true)
+    expect(screen.getByLabelText('Sort by')).toHaveValue('price_asc')
+    expect(screen.getByRole('link', { name: /previous/i })).toHaveAttribute(
+      'href',
+      expect.stringContaining('page=1'),
+    )
+  })
+  it('shows search empty and loading states', async () => {
+    window.history.pushState({}, '', '/search?q=unknown')
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue({ ok: true, json: async () => ({ status: 'ok' }) }),
+      vi.fn((url: string) =>
+        Promise.resolve({
+          ok: true,
+          json: async () =>
+            url.includes('/filters')
+              ? filters
+              : {
+                  ...listing,
+                  data: [],
+                  pagination: {
+                    ...listing.pagination,
+                    total: 0,
+                    totalPages: 0,
+                  },
+                },
+        }),
+      ),
     )
     render(<App />)
-    expect(await screen.findByText('API connected')).toBeInTheDocument()
+    expect(screen.getAllByRole('status').length).toBeGreaterThan(0)
+    expect(await screen.findByText(/No pieces found/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Search products')).toHaveValue('unknown')
   })
-  it('shows an unavailable API', async () => {
+  it('shows an error when the API is unavailable', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
     render(<App />)
-    expect(await screen.findByText('API unavailable')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t load')
+  })
+  it('renders product details and correct variant availability', async () => {
+    window.history.pushState({}, '', '/products/cotton-shirt')
+    mockApi()
+    render(<App />)
+    expect(
+      await screen.findByRole('heading', { name: 'Cotton Shirt' }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Medium/ })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Small' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Available')
+    fireEvent.click(screen.getByRole('button', { name: 'Model view' }))
+    expect(
+      screen.getByAltText('Cotton Shirt styled on a model'),
+    ).toBeInTheDocument()
+  })
+  it('shows not found for a missing product', async () => {
+    window.history.pushState({}, '', '/products/missing')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: false, status: 404 }),
+    )
+    render(<App />)
+    expect(
+      await screen.findByRole('heading', { name: 'Page not found.' }),
+    ).toBeInTheDocument()
+  })
+  it('aborts a pending request on unmount', async () => {
+    let signal: AbortSignal | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, options: { signal: AbortSignal }) => {
+        signal = options.signal
+        return new Promise(() => {})
+      }),
+    )
+    const { unmount } = render(<App />)
+    await waitFor(() => expect(signal).toBeDefined())
+    unmount()
+    expect(signal?.aborted).toBe(true)
   })
 })
 
-it.each([
-  ['a non-success status', { ok: false }],
-  [
-    'an invalid response shape',
-    { ok: true, json: async () => ({ status: 'wrong' }) },
-  ],
-  [
-    'invalid JSON',
-    {
-      ok: true,
-      json: async () => {
-        throw new SyntaxError('bad JSON')
-      },
-    },
-  ],
-])('shows unavailable for %s', async (_label, response) => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+it('builds clean filter URLs with peso amounts converted to centavos', () => {
+  const form = new FormData()
+  form.set('sort', 'price_asc')
+  form.set('color', '')
+  form.set('minPrice', '1490.25')
+  expect(filterQuery(form).toString()).toBe('sort=price_asc&minPrice=149025')
+})
+
+it('keeps header panels exclusive and restores focus on Escape', () => {
+  mockApi()
   render(<App />)
-  expect(await screen.findByText('API unavailable')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  expect(screen.getByRole('button', { name: 'Open menu' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
+  expect(
+    screen.getByRole('searchbox', { name: 'Search the collection' }),
+  ).toHaveFocus()
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.getByRole('button', { name: 'Search' })).toHaveFocus()
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
 })
 
-it('times out a hanging request and ignores late responses', async () => {
-  vi.useFakeTimers()
-  let resolve!: (value: unknown) => void
-  const fetchMock = vi.fn((_url: string, _options: { signal: AbortSignal }) => {
-    void _url
-    void _options
-    return new Promise((done) => {
-      resolve = done
-    })
-  })
-  vi.stubGlobal('fetch', fetchMock)
+it('synchronizes restored controls with the URL on history navigation', async () => {
+  window.history.replaceState({}, '', '/shop?type=shirts')
+  mockApi()
   render(<App />)
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(5000)
-  })
-  expect(screen.getByRole('status')).toHaveTextContent('API unavailable')
-  expect(fetchMock.mock.calls[0]?.[1].signal.aborted).toBe(true)
-  await act(async () => {
-    resolve({ ok: true, json: async () => ({ status: 'ok' }) })
-    await Promise.resolve()
-  })
-  expect(screen.getByRole('status')).toHaveTextContent('API unavailable')
+  await screen.findByText('Cotton Shirt')
+  expect(screen.getByLabelText('Type')).toHaveValue('shirts')
+  window.history.pushState({}, '', '/shop')
+  fireEvent.popState(window)
+  await waitFor(() => expect(screen.getByLabelText('Type')).toHaveValue(''))
 })
 
-it('aborts and clears the timeout on unmount', () => {
-  vi.useFakeTimers()
-  const fetchMock = vi.fn((_url: string, _options: { signal: AbortSignal }) => {
-    void _url
-    void _options
-    return new Promise(() => {})
+it('rejects reversed prices with an actionable message', async () => {
+  window.history.replaceState({}, '', '/shop')
+  mockApi()
+  render(<App />)
+  await screen.findByText('Cotton Shirt')
+  fireEvent.change(screen.getByLabelText('Min price (₱)'), {
+    target: { value: '100' },
   })
-  vi.stubGlobal('fetch', fetchMock)
-  const { unmount } = render(<App />)
-  const signal = fetchMock.mock.calls[0]![1].signal
-  unmount()
-  expect(signal.aborted).toBe(true)
-  expect(vi.getTimerCount()).toBe(0)
+  fireEvent.change(screen.getByLabelText('Max price (₱)'), {
+    target: { value: '10' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Minimum price')
+})
+
+it('rejects malformed responses and allows retry', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: [{}] }) })
+      .mockResolvedValue({ ok: true, json: async () => listing }),
+  )
+  render(<App />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t load')
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText('Cotton Shirt')).toBeInTheDocument()
+})
+
+it('ignores tracking parameters and invalid or ambiguous catalog inputs', async () => {
+  window.history.replaceState(
+    {},
+    '',
+    '/shop?utm_source=ad&type=shirts&type=belts&color=ink&page=-1',
+  )
+  mockApi()
+  render(<App />)
+  await screen.findByText('Cotton Shirt')
+  const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url))
+  const query = urls.find((url) => url.startsWith('/api/products?'))!
+  expect(query).toContain('color=ink')
+  expect(query).not.toMatch(/utm_source|type=|page=/)
+})
+
+it('shows a fallback when a product image fails and can switch gallery views', async () => {
+  window.history.replaceState({}, '', '/products/cotton-shirt')
+  mockApi()
+  render(<App />)
+  const image = await screen.findByAltText('Cotton Shirt')
+  fireEvent.error(image)
+  expect(screen.getByText('Image coming soon')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Model view' }))
+  expect(
+    screen.getByAltText('Cotton Shirt styled on a model'),
+  ).toBeInTheDocument()
+})
+
+it('warns on whitespace-only search URLs', async () => {
+  window.history.replaceState({}, '', '/search?q=%20%20')
+  mockApi()
+  render(<App />)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a search term')
 })
