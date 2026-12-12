@@ -110,7 +110,7 @@
   font-size: clamp(4.2rem, 8vw, 8rem);
   font-weight: 800;
   line-height: 0.86;
-  letter-spacing: -0.075em;
+  letter-spacing: -0.055em;
 }
 .button {
   display: inline-block;
@@ -155,7 +155,7 @@
   position: relative;
   background: #e5e5e5;
   overflow: hidden;
-  aspect-ratio: 1 / 0.86;
+  aspect-ratio: 1 / 1;
   display: grid;
   place-items: center;
 }
@@ -164,6 +164,9 @@
   inset: 0;
   width: 100%;
   height: 100%;
+  object-fit: contain;
+}
+.cardImage img.cardHover {
   object-fit: cover;
 }
 .cardHover {
@@ -180,7 +183,7 @@
   gap: 8px;
   padding-top: 10px;
   font-size: clamp(0.9rem, 1.4vw, 1.3rem);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.03em;
 }
 .cardText span:last-child {
@@ -193,7 +196,7 @@
 }
 .categories img {
   width: 100%;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 1 / 1;
   object-fit: cover;
   background: #ddd;
 }
@@ -334,9 +337,12 @@
 }
 .gallery img {
   width: 100%;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 1 / 1;
   object-fit: cover;
   background: #e5e5e5;
+}
+.gallery:not(.galleryModel) img {
+  object-fit: contain;
 }
 .galleryControls {
   display: flex;
@@ -452,14 +458,18 @@
   .searchBar label {
     width: 100%;
   }
-  .hero picture img {
-    height: 520px;
-    object-position: 63% center;
+  .hero {
+    display: flex;
+    flex-direction: column-reverse;
   }
   .heroCopy {
-    top: 12%;
-    left: 6%;
+    position: static;
     transform: none;
+    padding: 38px 6% 30px;
+  }
+  .hero picture img {
+    height: 280px;
+    object-position: right center;
   }
   .hero h1 {
     font-size: clamp(3.4rem, 15vw, 5.5rem);
@@ -536,21 +546,6 @@
   width: 140px;
   padding: 10px;
   border: 1px solid #999;
-}
-@media (max-width: 700px) {
-  .hero {
-    display: flex;
-    flex-direction: column-reverse;
-  }
-  .heroCopy {
-    position: static;
-    transform: none;
-    padding: 38px 6% 30px;
-  }
-  .hero picture img {
-    height: 280px;
-    object-position: right center;
-  }
 }
 .photoNote {
   color: #555;

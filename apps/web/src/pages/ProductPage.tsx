@@ -1,0 +1,182 @@
+import { useEffect, useState } from 'react'
+import { price, type Detail } from '../api'
+import { useResource } from '../hooks/useResource'
+import { updateMetadata } from '../metadata'
+import { Result } from '../components/Result'
+import { NotFound } from './NotFound'
+import styles from '../App.module.css'
+import imageManifest from '../image-manifest.json'
+const productImages: Record<string, boolean> = imageManifest
+
+export function ProductPage({ slug }: { slug: string }) {
+  const state = useResource<{ data: Detail }>(
+    `/api/products/${encodeURIComponent(slug)}`,
+  )
+  const [color, setColor] = useState('')
+  const [size, setSize] = useState('')
+  const [photo, setPhoto] = useState(0)
+  const [imageError, setImageError] = useState(false)
+  useEffect(() => {
+    updateMetadata(
+      state.status === 'ready'
+        ? `${state.data.data.name} — Formlane`
+        : 'Product — Formlane',
+      state.status === 'ready'
+        ? state.data.data.description
+        : 'Explore the Formlane collection.',
+    )
+  }, [state])
+  if (state.status === 'error' && state.message === 'not-found')
+    return <NotFound />
+  return (
+    <section className={`${styles.section} ${styles.product}`}>
+      <Result state={state}>
+        {({ data: product }) => {
+          const selectedColor = color || product.colors[0]?.slug
+          const hasAvailableSize = product.variants.some(
+            (v) => v.color.slug === selectedColor && v.available,
+          )
+          const selected = product.variants.find(
+            (v) => v.color.slug === selectedColor && v.size.code === size,
+          )
+          const base = `/images/products/${product.slug}`
+          const mainImage = product.images[0]?.path
+          const hasModel =
+            Boolean(productImages[product.slug]) &&
+            mainImage === `${base}/main.webp`
+          return (
+            <>
+              <div
+                className={`${styles.gallery} ${photo && hasModel ? styles.galleryModel : ''}`}
+              >
+                {mainImage && !imageError ? (
+                  <img
+                    src={photo && hasModel ? `${base}/model.webp` : mainImage}
+                    srcSet={
+                      Object.hasOwn(productImages, product.slug) &&
+                      mainImage === `${base}/main.webp`
+                        ? `${base}/${photo && hasModel ? 'model' : 'main'}-400.webp 400w, ${base}/${photo && hasModel ? 'model' : 'main'}-800.webp 800w`
+                        : undefined
+                    }
+                    sizes="(max-width: 700px) 100vw, 50vw"
+                    alt={`${product.name}${photo ? ' styled on a model' : ''}`}
+                    onError={() => setImageError(true)}
+                    width="800"
+                    height="800"
+                  />
+                ) : (
+                  <p>Image coming soon</p>
+                )}
+                <div className={styles.galleryControls}>
+                  <button
+                    aria-pressed={photo === 0}
+                    onClick={() => {
+                      setPhoto(0)
+                      setImageError(false)
+                    }}
+                  >
+                    Product view
+                  </button>
+                  {hasModel && (
+                    <button
+                      aria-pressed={photo === 1}
+                      onClick={() => {
+                        setPhoto(1)
+                        setImageError(false)
+                      }}
+                    >
+                      Model view
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className={styles.productInfo}>
+                <p className={styles.eyebrow}>
+                  {product.category.name} / {product.productType.name}
+                </p>
+                <h1>{product.name}</h1>
+                <p className={styles.price}>{price(product.price)}</p>
+                <p>{product.description}</p>
+                <p className={styles.photoNote}>
+                  Photography shows one color; available colors may vary.
+                </p>
+                <fieldset>
+                  <legend>Color</legend>
+                  <div className={styles.options}>
+                    {product.colors.map((c) => (
+                      <button
+                        type="button"
+                        key={c.slug}
+                        className={
+                          selectedColor === c.slug ? styles.selected : ''
+                        }
+                        aria-pressed={selectedColor === c.slug}
+                        onClick={() => {
+                          setColor(c.slug)
+                          setSize('')
+                        }}
+                      >
+                        <span
+                          className={styles.swatch}
+                          style={{ backgroundColor: c.hex }}
+                        />
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend>Size</legend>
+                  <div className={styles.options}>
+                    {product.sizes.map((s) => {
+                      const v = product.variants.find(
+                        (x) =>
+                          x.color.slug === selectedColor &&
+                          x.size.code === s.code,
+                      )
+                      return (
+                        <button
+                          type="button"
+                          key={s.code}
+                          disabled={!v?.available}
+                          aria-pressed={size === s.code}
+                          className={size === s.code ? styles.selected : ''}
+                          onClick={() => setSize(s.code)}
+                        >
+                          {s.name}
+                          {!v?.available && ' — unavailable'}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </fieldset>
+                <p role="status">
+                  {!product.available
+                    ? 'Currently unavailable'
+                    : !hasAvailableSize
+                      ? 'No sizes available in this color'
+                      : size
+                        ? selected?.available
+                          ? 'Available'
+                          : 'Unavailable'
+                        : 'Select a size to check availability'}
+                </p>
+                <p className={styles.future}>
+                  Shopping bag and checkout are coming soon.
+                </p>
+                <details>
+                  <summary>Materials</summary>
+                  <p>{product.materials}</p>
+                </details>
+                <details>
+                  <summary>Care</summary>
+                  <p>{product.careInstructions}</p>
+                </details>
+              </div>
+            </>
+          )
+        }}
+      </Result>
+    </section>
+  )
+}
