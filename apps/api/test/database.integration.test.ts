@@ -1,19 +1,12 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import { PrismaClient } from '@prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
+import { requireTestDatabaseUrl } from '../src/test-database-url.js'
 
-const url = process.env.TEST_DATABASE_URL
-if (!url) throw new Error('TEST_DATABASE_URL is required for integration tests')
-const parsed = new URL(url)
-if (
-  !['postgres:', 'postgresql:'].includes(parsed.protocol) ||
-  parsed.pathname !== '/formlane_test' ||
-  url === process.env.DATABASE_URL
-) {
-  throw new Error(
-    'Integration tests require a separate database named formlane_test',
-  )
-}
+const url = requireTestDatabaseUrl(
+  process.env.TEST_DATABASE_URL,
+  process.env.DATABASE_URL,
+)
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: url }),
 })
