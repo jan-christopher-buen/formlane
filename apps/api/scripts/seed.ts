@@ -2,25 +2,13 @@ import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { seedCatalog } from './seed-data.js'
+import { requireDevelopmentDatabaseUrl } from '../src/test-database-url.js'
 
-const url = process.env.DATABASE_URL
-if (!url || process.env.NODE_ENV === 'production')
-  throw new Error('Seed requires a local development database')
-let parsed: URL
-try {
-  parsed = new URL(url)
-} catch {
-  throw new Error('Seed requires a valid local development database URL')
-}
-if (
-  !['postgres:', 'postgresql:'].includes(parsed.protocol) ||
-  !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname) ||
-  !['/formlane_dev', '/formlane'].includes(parsed.pathname) ||
-  [...parsed.searchParams.keys()].some((k) => k !== 'schema') ||
-  parsed.searchParams.getAll('schema').length > 1 ||
-  parsed.hash
+const url = requireDevelopmentDatabaseUrl(
+  process.env.DATABASE_URL,
+  process.env.NODE_ENV,
 )
-  throw new Error('Seed requires a local development database')
+const parsed = new URL(url)
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: url }),
 })
