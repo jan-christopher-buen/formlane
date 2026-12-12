@@ -1,0 +1,16 @@
+:root {
+  font-family: Arial, sans-serif;
+  color: #242722;
+  background: #f7f6f2;
+  font-synthesis: none;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-width: 320px;
+}
+a {
+  color: inherit;
+}
