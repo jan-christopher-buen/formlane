@@ -72,7 +72,10 @@
       "Washed black baseball cap on gray-2.png",
       "six-panel-cap-model.png"
     ],
-    "woven-belt": ["Charcoal Braided Belt with Silver Buckle-2.png", null],
+    "woven-belt": [
+      "Charcoal Braided Belt with Silver Buckle-2.png",
+      "woven-belt-model.png"
+    ],
     "linen-shorts": [
       "Relaxed sand beige linen shorts-1.png",
       "linen-shorts-model.png"

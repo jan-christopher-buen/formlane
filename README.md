@@ -75,7 +75,7 @@ Run from the repository root:
 - `npm run db:migrate:test` validates the isolated test target and applies migrations.
 - `npm run test:integration` runs the database connectivity test using `TEST_DATABASE_URL`; see the setup instructions above.
 
-Optimized catalog and editorial photography is included. Some catalog colors do not have separate photography, and the woven belt has no confirmed model view. See the [catalog API](docs/catalog-api.md), [requirements](docs/requirements.md) and [architecture](docs/architecture.md) for scope and design decisions.
+Optimized catalog and editorial photography is included. Some catalog colors do not have separate photography. See the [catalog API](docs/catalog-api.md), [requirements](docs/requirements.md) and [architecture](docs/architecture.md) for scope and design decisions.
 
 ## Image optimization
 
