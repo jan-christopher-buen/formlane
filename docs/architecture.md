@@ -6,7 +6,7 @@ The npm workspace separates `apps/web`, a React/Vite client, from `apps/api`, an
 
 ## Technology choices and data flow
 
-TypeScript strict mode supports early feedback across both applications. React and CSS Modules provide a component-oriented, locally scoped UI. Express keeps the HTTP layer small; Prisma and PostgreSQL provide a future relational persistence layer. Requests reach the Express middleware, route handler, and centralized error handler; future domain services should sit between routes and persistence as needed. A separate startup module owns the listener and shutdown lifecycle.
+TypeScript strict mode supports early feedback across both applications. React and CSS Modules provide a component-oriented, locally scoped UI. Express keeps the HTTP layer small; Prisma and PostgreSQL provide a future relational persistence layer; Prisma 7 uses the PostgreSQL driver adapter and a separate CLI configuration. Requests reach the Express middleware, route handler, and centralized error handler; future domain services should sit between routes and persistence as needed. A separate startup module owns the listener and shutdown lifecycle.
 
 ## Database strategy
 
@@ -19,3 +19,7 @@ Helmet sets security headers, JSON bodies have an explicit limit, and errors ret
 ## Testing and deployment
 
 Vitest unit tests isolate the web and API from external services; Supertest exercises HTTP behavior and React Testing Library checks user-visible states. A separate Prisma integration test checks PostgreSQL connectivity. CI runs checks and builds with an isolated PostgreSQL service. Production deployment will need managed secrets, migrations, TLS, monitoring, backups, database connectivity, and a deliberate frontend/API routing strategy; no deployment is configured yet.
+
+## Dependency advisory
+
+The current Prisma CLI dependency includes `@prisma/config` and `effect`, which npm reports as affected by [GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw), a regular-expression denial of service issue. Both the full and production-only npm audits report the dependency path because Prisma is also an optional peer of the client. The application does not intentionally expose Prisma configuration parsing to requests; actual exploitability has not been established. Track upstream fixes and reassess the lockfile when a compatible patched Prisma release is available.
