@@ -1,0 +1,106 @@
+{
+  "products": {
+    "cotton-shirt": [
+      "Ivory cotton relaxed button-down shirt-2.png",
+      "Warm Ivory Cotton Shirt Portrait-4.png"
+    ],
+    "relaxed-tee": [
+      "Washed charcoal relaxed crew neck tee-3.png",
+      "Washed charcoal tee on a model-1.png"
+    ],
+    "pleated-trousers": [
+      "Dark taupe pleated wide-leg trousers-4.png",
+      "Dark taupe pleated trouser look-3.png"
+    ],
+    "canvas-tote": [
+      "Natural Ecru Canvas Tote Bag-1.png",
+      "Side-profile model with natural canvas tote-2.png"
+    ],
+    "linen-camp-shirt": [
+      "Men's sandy linen camp shirt-3.png",
+      "Sand Beige Linen Camp Collar Shirt-1.png"
+    ],
+    "ribbed-tank": [
+      "Charcoal ribbed sleeveless tank top-2.png",
+      "Charcoal ribbed tank and sand trousers-4.png"
+    ],
+    "everyday-oxford": [
+      "Charcoal Oxford Shirt Flat Lay-1.png",
+      "Dark Ink Oxford Shirt Studio Look-3.png"
+    ],
+    "a-line-midi-skirt": [
+      "Sandy Beige A-Line Midi Skirt-4.png",
+      "Sand beige A-line midi skirt-2.png"
+    ],
+    "straight-leg-trousers": [
+      "Ink charcoal straight-leg twill trousers-2.png",
+      "Charcoal Twill Trousers Studio Look-2.png"
+    ],
+    "poplin-day-dress": [
+      "Sand Beige Poplin Midi Dress-1.png",
+      "Sand Beige Poplin Midi Dress-4.png"
+    ],
+    "utility-overshirt": [
+      "Sand khaki canvas utility overshirt-3.png",
+      "Sand canvas utility overshirt studio portrait-1.png"
+    ],
+    "cotton-wrap-dress": [
+      "Ink charcoal wrap midi dress-4.png",
+      "Ink charcoal midi wrap dress-3.png"
+    ],
+    "drawstring-shorts": [
+      "Sand Beige Cotton Drawstring Shorts-3.png",
+      "Sand drawstring shorts on studio model-1.png"
+    ],
+    "denim-midi-skirt": [
+      "Ink charcoal straight-cut denim midi skirt-2.png",
+      "Washed ink denim midi skirt-3.png"
+    ],
+    "boxy-pocket-tee": [
+      "Sand beige boxy pocket tee-4.png",
+      "Sand Beige Pocket Tee Studio Portrait-4.png"
+    ],
+    "soft-twill-jacket": [
+      "Ink charcoal minimalist jacket flat lay-1.png",
+      "Ink twill jacket studio portrait-2.png"
+    ],
+    "canvas-crossbody": [
+      "Sand Beige Canvas Crossbody Bag-3.png",
+      "canvas-crossbody-model.png"
+    ],
+    "six-panel-cap": [
+      "Washed black baseball cap on gray-2.png",
+      "six-panel-cap-model.png"
+    ],
+    "woven-belt": ["Charcoal Braided Belt with Silver Buckle-2.png", null],
+    "linen-shorts": [
+      "Relaxed sand beige linen shorts-1.png",
+      "linen-shorts-model.png"
+    ],
+    "lightweight-chore-coat": [
+      "Dark charcoal canvas French chore coat-2.png",
+      "Ink black chore coat studio portrait-4.png"
+    ],
+    "ribbed-long-sleeve-tee": [
+      "Sand Beige Ribbed Long Sleeve Tee-3.png",
+      "Sand Beige Rib Knit Tee-1.png"
+    ],
+    "relaxed-chino-shorts": [
+      "Men's sand chino shorts-1.png",
+      "Relaxed sand chino shorts in studio-3.png"
+    ],
+    "leather-loop-belt": [
+      "Black leather belt with silver buckle-4.png",
+      "Black leather belt with silver buckle-2.png"
+    ]
+  },
+  "editorial": {
+    "hero-desktop": "Filipino Fashion Duo in Cool Gray Studio-1.png",
+    "hero-mobile": "Studio couple with cool gray negative space-2.png",
+    "category-women": "Confident portrait in a black ribbed tank-1.png",
+    "category-men": "Confident Ivory Tee Studio Portrait-3.png",
+    "category-accessories": "Charcoal Cotton Twill Baseball Cap-4.png",
+    "editorial-one": "Sunlit Linen Portrait-1.png",
+    "editorial-two": "Sunlit linen portrait against warm stone-2.png"
+  }
+}
