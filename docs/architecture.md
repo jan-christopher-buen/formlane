@@ -10,7 +10,7 @@ TypeScript strict mode supports early feedback across both applications. React a
 
 ## Database strategy
 
-Compose provides a persistent development database and a separate ephemeral test database on different ports. Native PostgreSQL can instead host separate development and test databases with distinct roles and credentials; public database access is revoked. Prisma generates a client from the schema; no speculative models or migrations are included. Integration tests require `TEST_DATABASE_URL` for a database named `formlane_test`, reject the configured development URL, and currently perform only a read-only query. Future destructive tests must use stronger isolation and safeguards before they are introduced.
+Compose provides a persistent development database and a separate ephemeral test database on loopback-only ports. The API and Vite also bind to loopback by default. Native PostgreSQL can instead host separate development and test databases with distinct roles and credentials; public database access is revoked. Prisma generates a client from the schema; no speculative models or migrations are included. Integration tests require explicit, unambiguous PostgreSQL development and test URLs, reject `formlane_test` as the development database, and verify the connected database name with a read-only query. These checks do not establish server identity or enforce privileges; database roles and access controls remain necessary. Future destructive tests must use stronger isolation and safeguards before they are introduced.
 
 ## Security
 

@@ -44,11 +44,11 @@ Use different passwords at the interactive prompts. Set `DATABASE_URL` in `apps/
 
 ### Docker Compose
 
-With ports 5432 and 5433 available, run `docker compose up -d --wait`. The development example URL works with Compose; the test example URL targets its separate test container. Copy `apps/api/.env.test.example` to `apps/api/.env.test`. Do not start Compose on port 5432 while native PostgreSQL is using it.
+Compose binds both database ports to 127.0.0.1 only. With ports 5432 and 5433 available, run `docker compose up -d --wait`. The development example URL works with Compose; the test example URL targets its separate test container. Copy `apps/api/.env.test.example` to `apps/api/.env.test`. Do not start Compose on port 5432 while native PostgreSQL is using it.
 
 ### Run the application
 
-Run `npm run db:generate`, then `npm run dev`. Open the Vite URL shown in the terminal (normally http://localhost:5173); the API runs on port 3001. The database currently has no business models or migrations. The API health endpoint reports process health, not database health.
+Run `npm run db:generate`, then `npm run dev`. Open the Vite URL shown in the terminal (normally http://localhost:5173); the API runs on port 3001. Both servers bind to loopback by default. To permit external development access intentionally, set `HOST=0.0.0.0` for the API and run `npm run dev -w @formlane/web -- --host 0.0.0.0` for Vite; restrict access appropriately. The database currently has no business models or migrations. The API health endpoint reports process health, not database health.
 
 To run the integration test, load the development and test environment files into your shell and run:
 
@@ -60,7 +60,7 @@ set +a
 npm run test:integration
 ```
 
-The integration test only accepts a separate database named `formlane_test` and performs a read-only query. Avoid sourcing environment files from untrusted sources.
+Both `DATABASE_URL` and `TEST_DATABASE_URL` must be valid PostgreSQL URLs with explicit hosts. The test URL must name `formlane_test`, while the development URL must name a different database; only a single `schema` query parameter is supported. The integration test checks the connected database name with a read-only query. These checks do not prove server identity or role permissions: use dedicated credentials and database access controls as described above. Avoid sourcing environment files from untrusted sources.
 
 ## Scripts
 
