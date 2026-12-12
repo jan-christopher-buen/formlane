@@ -207,3 +207,95 @@ it('builds clean filter URLs with peso amounts converted to centavos', () => {
   form.set('minPrice', '1490.25')
   expect(filterQuery(form).toString()).toBe('sort=price_asc&minPrice=149025')
 })
+
+it('keeps header panels exclusive and restores focus on Escape', () => {
+  mockApi()
+  render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+  expect(screen.getByRole('button', { name: 'Open menu' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
+  expect(
+    screen.getByRole('searchbox', { name: 'Search the collection' }),
+  ).toHaveFocus()
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.getByRole('button', { name: 'Search' })).toHaveFocus()
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+})
+
+it('synchronizes restored controls with the URL on history navigation', async () => {
+  window.history.replaceState({}, '', '/shop?type=shirts')
+  mockApi()
+  render(<App />)
+  await screen.findByText('Cotton Shirt')
+  expect(screen.getByLabelText('Type')).toHaveValue('shirts')
+  window.history.pushState({}, '', '/shop')
+  fireEvent.popState(window)
+  await waitFor(() => expect(screen.getByLabelText('Type')).toHaveValue(''))
+})
+
+it('rejects reversed prices with an actionable message', async () => {
+  window.history.replaceState({}, '', '/shop')
+  mockApi()
+  render(<App />)
+  await screen.findByText('Cotton Shirt')
+  fireEvent.change(screen.getByLabelText('Min price (₱)'), {
+    target: { value: '100' },
+  })
+  fireEvent.change(screen.getByLabelText('Max price (₱)'), {
+    target: { value: '10' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Minimum price')
+})
+
+it('rejects malformed responses and allows retry', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: [{}] }) })
+      .mockResolvedValue({ ok: true, json: async () => listing }),
+  )
+  render(<App />)
+  expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t load')
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText('Cotton Shirt')).toBeInTheDocument()
+})
+
+it('ignores tracking parameters and invalid or ambiguous catalog inputs', async () => {
+  window.history.replaceState(
+    {},
+    '',
+    '/shop?utm_source=ad&type=shirts&type=belts&color=ink&page=-1',
+  )
+  mockApi()
+  render(<App />)
+  await screen.findByText('Cotton Shirt')
+  const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url))
+  const query = urls.find((url) => url.startsWith('/api/products?'))!
+  expect(query).toContain('color=ink')
+  expect(query).not.toMatch(/utm_source|type=|page=/)
+})
+
+it('shows a fallback when a product image fails and can switch gallery views', async () => {
+  window.history.replaceState({}, '', '/products/cotton-shirt')
+  mockApi()
+  render(<App />)
+  const image = await screen.findByAltText('Cotton Shirt')
+  fireEvent.error(image)
+  expect(screen.getByText('Image coming soon')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Model view' }))
+  expect(
+    screen.getByAltText('Cotton Shirt styled on a model'),
+  ).toBeInTheDocument()
+})
+
+it('warns on whitespace-only search URLs', async () => {
+  window.history.replaceState({}, '', '/search?q=%20%20')
+  mockApi()
+  render(<App />)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a search term')
+})
