@@ -13,7 +13,7 @@ Seed image paths are reserved paths for future product photography; image files 
 
 ## Listing parameters
 
-`q` searches product names case-insensitively (1–100 characters). `category`, `type`, and `color` are lowercase slugs; `size` is a size code. `minPrice` and `maxPrice` are non-negative integer centavos; the minimum cannot exceed the maximum. `inStock` accepts `true` or `false`; when supplied, color, size and stock must all match the same active variant. `false` matches a variant with zero or missing inventory.
+`q` searches product names case-insensitively as a literal substring (1–100 characters); `%`, `_`, and backslash are treated as ordinary characters. `category`, `type`, and `color` are lowercase slugs; `size` is a size code. `minPrice` and `maxPrice` are non-negative integer centavos from 0 through 2147483647; the minimum cannot exceed the maximum. `inStock` accepts `true` or `false`; when supplied, color, size and stock must all match the same active variant. `false` matches a variant with zero or missing inventory.
 
 `sort` is `newest` (default), `price_asc`, `price_desc`, or `name_asc`; a stable ID breaks ties. `page` defaults to 1 and is limited to 100000; `limit` defaults to 12 and is limited to 48. A valid search with no matches returns an empty array and zero total pages. Unknown parameters, repeated scalar values, invalid values and invalid slugs return HTTP 400 with `{ "error": "Invalid input" }`.
 

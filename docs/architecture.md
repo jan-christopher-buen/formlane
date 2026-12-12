@@ -10,7 +10,7 @@ TypeScript strict mode supports early feedback across both applications. React a
 
 ## Database strategy
 
-Compose provides a persistent development database and a separate ephemeral test database on loopback-only ports. The API and Vite also bind to loopback by default. Native PostgreSQL can instead host separate development and test databases with distinct roles and credentials; public database access is revoked. Prisma generates a client from the schema, and committed migrations add the catalog tables and database constraints. Integration tests require explicit, unambiguous PostgreSQL development and test URLs, reject `formlane_test` as the development database, verify the connected database name, apply migrations and use scoped fixtures. These checks do not establish server identity or enforce privileges; database roles and access controls remain necessary. Future destructive tests must use stronger isolation and safeguards before they are introduced.
+Compose provides a persistent development database and a separate ephemeral test database on loopback-only ports. The API and Vite also bind to loopback by default. Native PostgreSQL can instead host separate development and test databases with distinct roles and credentials; public database access is revoked. Prisma generates a client from the schema, and committed migrations add the catalog tables and database constraints. Integration tests require explicit, unambiguous PostgreSQL development and test URLs with the public schema and a loopback test host, reject `formlane_test` as the development database, verify the connected database name, apply migrations and use per-run fixtures or rollback-only seed transactions. These checks do not establish server identity or enforce privileges; database roles and access controls remain necessary. Future destructive tests must use stronger isolation and safeguards before they are introduced.
 
 ## Security
 
@@ -39,3 +39,5 @@ erDiagram
 ```
 
 Variant stock is stored separately and is never exposed as an exact quantity in public catalog responses. Product prices are positive integer PHP centavos. Database checks enforce valid prices, non-negative inventory and hexadecimal colors.
+
+The PostgreSQL driver has emitted a concurrent-query deprecation warning in integration runs. The installed path is `@prisma/adapter-pg@7.10.1` → `pg@8.23.1`; the emitting call site has not yet been confirmed with a trace. This warning could become an error with a future pg major release. Reproduce with `NODE_OPTIONS=--trace-deprecation npm run test:integration` against the isolated test database, identify the caller, and reassess Prisma and pg compatibility before upgrading pg. Do not suppress the warning.
