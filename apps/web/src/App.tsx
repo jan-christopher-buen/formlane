@@ -10,23 +10,53 @@ export function App() {
       .then(async (response) => {
         if (!response.ok) throw new Error('API unavailable')
         const data: unknown = await response.json()
-        if (typeof data !== 'object' || data === null || !('status' in data) || data.status !== 'ok') throw new Error('Invalid response')
+        if (
+          typeof data !== 'object' ||
+          data === null ||
+          !('status' in data) ||
+          data.status !== 'ok'
+        )
+          throw new Error('Invalid response')
         setStatus('connected')
       })
-      .catch(() => { if (!controller.signal.aborted) setStatus('unavailable') })
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus('unavailable')
+      })
     return () => controller.abort()
   }, [])
   return (
     <div className={styles.page}>
-      <header className={styles.header}><a href="/" className={styles.brand}>FORMLANE<span>.</span></a><span className={styles.label}>A fashion experience in the making</span></header>
+      <header className={styles.header}>
+        <a href="/" className={styles.brand}>
+          FORMLANE<span>.</span>
+        </a>
+        <span className={styles.label}>A fashion experience in the making</span>
+      </header>
       <main className={styles.main}>
         <p className={styles.eyebrow}>Thoughtfully built · Est. 2026</p>
-        <h1>Good style starts<br /><em>with intention.</em></h1>
-        <p className={styles.description}>Formlane is taking shape. We’re building a considered space for discovering pieces you’ll want to wear again and again.</p>
+        <h1>
+          Good style starts
+          <br />
+          <em>with intention.</em>
+        </h1>
+        <p className={styles.description}>
+          Formlane is taking shape. We’re building a considered space for
+          discovering pieces you’ll want to wear again and again.
+        </p>
         <div className={styles.rule} />
-        <p className={styles.status} role="status"><span className={styles.dot} data-status={status} />{status === 'checking' ? 'Checking connection' : status === 'connected' ? 'API connected' : 'API unavailable'}</p>
+        <p className={styles.status} role="status">
+          <span className={styles.dot} data-status={status} />
+          {status === 'checking'
+            ? 'Checking connection'
+            : status === 'connected'
+              ? 'API connected'
+              : 'API unavailable'}
+        </p>
       </main>
-      <footer className={styles.footer}><span>© {new Date().getFullYear()} Formlane</span><span>Made for what’s next.</span></footer>
+      <footer className={styles.footer}>
+        <span>© {new Date().getFullYear()} Formlane</span>
+        <span>Made for what’s next.</span>
+      </footer>
     </div>
   )
 }

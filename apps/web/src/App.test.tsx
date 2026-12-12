@@ -4,13 +4,23 @@ import { App } from './App'
 
 describe('application shell', () => {
   it('renders the brand and checking state', () => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    )
     render(<App />)
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Good style starts')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Good style starts',
+    )
     expect(screen.getByRole('status')).toHaveTextContent('Checking connection')
   })
   it('shows a connected API', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: 'ok' }) }))
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue({ ok: true, json: async () => ({ status: 'ok' }) }),
+    )
     render(<App />)
     expect(await screen.findByText('API connected')).toBeInTheDocument()
   })
