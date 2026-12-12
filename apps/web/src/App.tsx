@@ -6,6 +6,14 @@ export function App() {
   const [status, setStatus] = useState<Status>('checking')
   useEffect(() => {
     const controller = new AbortController()
+    let active = true
+    const timeout = window.setTimeout(() => {
+      if (active) {
+        active = false
+        controller.abort()
+        setStatus('unavailable')
+      }
+    }, 5000)
     fetch('/api/health', { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error('API unavailable')
@@ -17,12 +25,17 @@ export function App() {
           data.status !== 'ok'
         )
           throw new Error('Invalid response')
-        setStatus('connected')
+        if (active) setStatus('connected')
       })
       .catch(() => {
-        if (!controller.signal.aborted) setStatus('unavailable')
+        if (active) setStatus('unavailable')
       })
-    return () => controller.abort()
+      .finally(() => window.clearTimeout(timeout))
+    return () => {
+      active = false
+      window.clearTimeout(timeout)
+      controller.abort()
+    }
   }, [])
   return (
     <div className={styles.page}>
