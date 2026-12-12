@@ -29,3 +29,13 @@ describe('API', () => {
     expect(response.status).toBe(413)
   })
 })
+
+it('rejects unsupported content encoding', async () => {
+  const response = await request(createApp())
+    .post('/api/health')
+    .set('Content-Type', 'application/json')
+    .set('Content-Encoding', 'unsupported')
+    .send('{}')
+  expect(response.status).toBe(415)
+  expect(response.body).toEqual({ error: 'Unsupported encoding' })
+})
