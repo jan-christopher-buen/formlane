@@ -68,3 +68,18 @@ describe('catalog response mapping', () => {
     expect(JSON.stringify(result)).not.toContain('quantity')
   })
 })
+
+describe('price filter bounds', () => {
+  it.each(['0', '2147483647'])('accepts %s centavos', (price) => {
+    expect(
+      listingQuery.safeParse({ minPrice: price, maxPrice: price }).success,
+    ).toBe(true)
+  })
+  it.each(['2147483648', '99999999999999999999999999999', '-1', '1.2'])(
+    'rejects %s centavos',
+    (price) => {
+      expect(listingQuery.safeParse({ minPrice: price }).success).toBe(false)
+      expect(listingQuery.safeParse({ maxPrice: price }).success).toBe(false)
+    },
+  )
+})

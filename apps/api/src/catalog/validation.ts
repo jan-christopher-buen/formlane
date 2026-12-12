@@ -23,8 +23,8 @@ export const listingQuery = z
       .max(40)
       .regex(/^[A-Za-z0-9-]+$/)
       .optional(),
-    minPrice: integer.optional(),
-    maxPrice: integer.optional(),
+    minPrice: integer.refine((n) => n <= 2147483647).optional(),
+    maxPrice: integer.refine((n) => n <= 2147483647).optional(),
     inStock: z
       .enum(['true', 'false'])
       .transform((value) => value === 'true')

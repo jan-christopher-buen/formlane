@@ -91,7 +91,14 @@ export async function listProducts(db: PrismaClient, q: ListingQuery) {
   }
   const where: Prisma.ProductWhereInput = {
     ...visible(new Date()),
-    ...(q.q ? { name: { contains: q.q, mode: 'insensitive' } } : {}),
+    ...(q.q
+      ? {
+          name: {
+            contains: q.q.replace(/[\\%_]/g, '\\$&'),
+            mode: 'insensitive',
+          },
+        }
+      : {}),
     ...(q.category ? { category: { active: true, slug: q.category } } : {}),
     ...(q.type ? { productType: { slug: q.type } } : {}),
     ...(q.minPrice !== undefined || q.maxPrice !== undefined
@@ -123,8 +130,9 @@ export async function listProducts(db: PrismaClient, q: ListingQuery) {
         category: { select: { name: true, slug: true } },
         productType: { select: { name: true, slug: true } },
         variants: {
-          where: { active: true },
-          select: { inventory: { select: { quantity: true } } },
+          where: { active: true, inventory: { is: { quantity: { gt: 0 } } } },
+          select: { id: true },
+          take: 1,
         },
         images: {
           select: { path: true, alt: true },
@@ -144,7 +152,7 @@ export async function listProducts(db: PrismaClient, q: ListingQuery) {
       category: p.category,
       productType: p.productType,
       image: p.images[0] ?? null,
-      available: p.variants.some((v) => (v.inventory?.quantity ?? 0) > 0),
+      available: p.variants.length > 0,
     })),
     pagination: {
       page: q.page,
