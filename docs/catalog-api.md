@@ -21,7 +21,7 @@ Example: `GET /api/products?category=women&color=ink&inStock=true&sort=price_asc
 
 ## Guest shopping endpoints
 
-- `POST /api/cart/validate` accepts `{ "lines": [{ "variantId": "…", "quantity": 1 }] }`, with at most 50 unique variant IDs and quantities from 1 to 20. It returns ordered line statuses (`available`, `insufficient`, or `unavailable`), public product and variant details where visible, integer-centavo line totals and subtotal, and `currency: "PHP"`. Unavailable items reveal no internal status. Prices and stock are checked against the current database; validation does not reserve or change inventory.
+- `POST /api/cart/validate` accepts `{ "lines": [{ "variantId": "…", "quantity": 1 }] }`, with at most 50 unique variant IDs and quantities from 1 to 20. It returns ordered line statuses (`available`, `insufficient`, or `unavailable`), public product and variant details where visible, integer-centavo line totals and subtotal, and `currency: "PHP"`. Only fully available lines contribute to the confirmed subtotal; insufficient and unavailable lines are excluded. Unavailable items reveal no internal status. Prices and stock are checked against the current database; validation does not reserve or change inventory.
 - `POST /api/wishlist/products` accepts `{ "slugs": ["cotton-shirt"] }` with at most 100 unique slugs and returns a `data` array of visible catalog products. Missing or hidden products are omitted.
 
 Both endpoints reject invalid shapes, unknown properties, and duplicate identifiers with HTTP 400.

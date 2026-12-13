@@ -81,7 +81,7 @@ Optimized catalog and editorial photography is included. Some catalog colors do 
 
 Save products to a guest wishlist and add available color and size variants to the shopping bag. Shopping data is kept in versioned browser storage and is not linked to an account. Clearing browser data removes it; if storage is unavailable, the storefront displays a warning. Wishlist and bag updates synchronize between tabs.
 
-The bag supports up to 50 distinct variant lines and 20 units per line; the wishlist supports up to 100 products. The API validates the current product price and available quantity without disclosing stock counts or modifying inventory. Availability is a snapshot, not a reservation: a later checkout may require another check. Checkout, shipping charges, payment, and account synchronization are not yet available.
+The bag supports up to 50 distinct variant lines and 20 units per line; the wishlist supports up to 100 products. The API validates the current product price and available quantity without disclosing stock counts or modifying inventory. Only fully available lines contribute to the confirmed subtotal; requested quantities remain unchanged when stock is insufficient. Availability is a snapshot, not a reservation: a later checkout may require another check. Checkout, shipping charges, payment, and account synchronization are not yet available.
 
 ## Image optimization
 
