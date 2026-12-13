@@ -33,6 +33,14 @@ type Auth = {
   logout: () => Promise<void>
 }
 const Context = createContext<Auth | null>(null)
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message)
+  }
+}
 export function useAuth() {
   const value = useContext(Context)
   if (!value) throw new Error('AuthProvider missing')
@@ -148,10 +156,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const data: unknown = await response.json()
       if (!response.ok) {
         const result = z.object({ error: z.string() }).safeParse(data)
-        throw new Error(
+        throw new RequestError(
           result.success
             ? result.data.error
             : 'Request failed. Please try again.',
+          response.status,
         )
       }
       return data

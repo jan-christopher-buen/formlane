@@ -198,9 +198,9 @@ export function CartPage() {
           <h2>Order summary</h2>
           <Subtotal />
           <p>Shipping calculated at checkout.</p>
-          <button className={styles.button} disabled>
-            Checkout — Coming soon
-          </button>
+          <a className={styles.button} href="/checkout">
+            Checkout
+          </a>
         </aside>
       </div>
     </section>
@@ -249,6 +249,9 @@ export function CartDrawer() {
           <Subtotal />
           <a className={styles.button} href="/cart">
             View bag
+          </a>
+          <a className={styles.button} href="/checkout">
+            Checkout
           </a>
           <button className={styles.textButton} onClick={close}>
             Continue shopping

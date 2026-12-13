@@ -11,6 +11,8 @@ import { NotFound } from './pages/NotFound'
 import { ShoppingProvider } from './shopping/ShoppingProvider'
 import { CartDrawer, CartPage } from './shopping/CartViews'
 import { WishlistPage } from './shopping/WishlistPage'
+import { CheckoutPage } from './checkout/CheckoutPage'
+import { Confirmation } from './checkout/Confirmation'
 
 function Layout({ children }: { children: ReactNode }) {
   return (
@@ -56,11 +58,10 @@ function RoutedApp() {
         </button>
       </p>
     )
-  const protectedPage = [
-    '/account',
-    '/account/security',
-    '/review-bag',
-  ].includes(path)
+  const protectedPage =
+    ['/account', '/account/security', '/review-bag'].includes(path) ||
+    path === '/checkout' ||
+    /^\/checkout\/confirmation\/FL-[A-F0-9]{24}$/.test(path)
   if (protectedPage && !auth.customer)
     page = (
       <p>
@@ -90,6 +91,9 @@ function RoutedApp() {
         }
       />
     )
+  else if (path === '/checkout') page = <CheckoutPage />
+  else if (/^\/checkout\/confirmation\/FL-[A-F0-9]{24}$/.test(path))
+    page = <Confirmation reference={path.split('/')[3]!} />
   else if (path === '/account') page = <AccountPage />
   else if (path === '/account/security') page = <AccountPage security />
   else if (path === '/review-bag') page = <ReviewBag />
@@ -105,7 +109,11 @@ function RoutedApp() {
   else page = <NotFound />
   return (
     <ShoppingProvider key={account?.id ?? 'guest'} account={account}>
-      <Layout>{page}</Layout>
+      {path === '/checkout' || path.startsWith('/checkout/confirmation/') ? (
+        page
+      ) : (
+        <Layout>{page}</Layout>
+      )}
     </ShoppingProvider>
   )
 }
