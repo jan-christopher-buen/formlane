@@ -113,19 +113,20 @@ model ProductImage {
 
 // Customer credentials are activated only after proof of email ownership.
 model Customer {
-  id              String               @id @default(cuid())
-  email           String               @unique
+  id              String                @id @default(cuid())
+  email           String                @unique
   firstName       String
   passwordHash    String
   verifiedAt      DateTime
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
   sessions        CustomerSession[]
   tokens          CustomerToken[]
   wishlist        CustomerWishlist[]
   cart            CustomerCartItem[]
   imports         ShoppingImport[]
-  shoppingVersion Int                  @default(0)
+  shoppingVersion Int                   @default(0)
+  abandonments    CheckoutAbandonment[]
   orders          Order[]
   redemptions     DiscountRedemption[]
 }
@@ -303,4 +304,13 @@ model OrderStatusHistory {
   createdAt DateTime    @default(now())
 
   @@index([orderId, createdAt])
+}
+
+model CheckoutAbandonment {
+  customerId String
+  key        String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([customerId, key])
 }

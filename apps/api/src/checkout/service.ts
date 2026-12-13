@@ -219,6 +219,14 @@ export async function placeOrder(
       void _
       return order
     }
+    if (
+      await tx.checkoutAbandonment.findUnique({
+        where: {
+          customerId_key: { customerId: session.customerId, key: input.key },
+        },
+      })
+    )
+      throw new CheckoutError(409, 'This order attempt was abandoned.')
     if (input.discountCode)
       await tx.$queryRaw`SELECT id FROM "Discount" WHERE code = ${input.discountCode} FOR UPDATE`
     // Lock catalog and inventory in a deterministic order; customer cart writers use the customer lock.
@@ -332,5 +340,43 @@ export async function recoverOrder(
   return db.order.findUnique({
     where: { customerId_idempotencyKey: { customerId, idempotencyKey: key } },
     select: { reference: true },
+  })
+}
+
+export async function abandonOrder(
+  db: PrismaClient,
+  session: { id: string; customerId: string },
+  key: string,
+) {
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${session.customerId} FOR UPDATE`
+    await tx.$queryRaw`SELECT id FROM "CustomerSession" WHERE id = ${session.id} FOR UPDATE`
+    const now = new Date()
+    const current = await tx.customerSession.findFirst({
+      where: {
+        id: session.id,
+        customerId: session.customerId,
+        expiresAt: { gt: now },
+        idleExpiresAt: { gt: now },
+      },
+    })
+    if (!current) throw new CheckoutError(401, 'Please sign in.')
+    const order = await tx.order.findUnique({
+      where: {
+        customerId_idempotencyKey: {
+          customerId: session.customerId,
+          idempotencyKey: key,
+        },
+      },
+      select: { reference: true },
+    })
+    if (order)
+      return { status: 'completed' as const, reference: order.reference }
+    await tx.checkoutAbandonment.upsert({
+      where: { customerId_key: { customerId: session.customerId, key } },
+      create: { customerId: session.customerId, key },
+      update: {},
+    })
+    return { status: 'abandoned' as const }
   })
 }

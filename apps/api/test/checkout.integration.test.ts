@@ -143,6 +143,9 @@ beforeAll(async () => {
 })
 beforeEach(async () => {
   await removeOrders()
+  await db.checkoutAbandonment.deleteMany({
+    where: { customerId: { in: users } },
+  })
   await db.customerCartItem.deleteMany({ where: { customerId: { in: users } } })
   await db.inventory.update({
     where: { variantId: tag + 'variant' },
@@ -168,6 +171,63 @@ afterAll(async () => {
   }
 })
 describe('checkout and orders', () => {
+  it('durably abandons a missing attempt and rejects late submissions while preserving the cart', async () => {
+    await cart(users[0]!)
+    const p = (await preview(a)).body
+    const input = payload(p)
+    expect(
+      (await a.post('/api/auth/checkout/abandon').send({ key: input.key }))
+        .body,
+    ).toEqual({ status: 'abandoned' })
+    expect(
+      (await a.post('/api/auth/checkout/abandon').send({ key: input.key }))
+        .body,
+    ).toEqual({ status: 'abandoned' })
+    expect((await a.post('/api/auth/checkout/orders').send(input)).status).toBe(
+      409,
+    )
+    expect(await db.order.count({ where: { customerId: users[0] } })).toBe(0)
+    expect(
+      await db.customerCartItem.count({ where: { customerId: users[0] } }),
+    ).toBe(1)
+    expect(
+      (
+        await db.inventory.findUniqueOrThrow({
+          where: { variantId: tag + 'variant' },
+        })
+      ).quantity,
+    ).toBe(2)
+    expect(
+      (await b.post('/api/auth/checkout/recovery').send({ key: input.key }))
+        .body,
+    ).toEqual({ status: 'missing' })
+  })
+  it('serializes abandonment against a concurrent submission', async () => {
+    await cart(users[0]!)
+    const p = (await preview(a)).body
+    const input = payload(p)
+    const [order, cancelled] = await Promise.all([
+      a.post('/api/auth/checkout/orders').send(input),
+      a.post('/api/auth/checkout/abandon').send({ key: input.key }),
+    ])
+    expect(cancelled.status).toBe(200)
+    if (cancelled.body.status === 'completed') {
+      expect(order.status).toBe(200)
+      expect(cancelled.body.reference).toBe(order.body.reference)
+      expect(
+        (await a.post('/api/auth/checkout/orders').send(input)).body.reference,
+      ).toBe(order.body.reference)
+    } else {
+      expect(cancelled.body.status).toBe('abandoned')
+      expect(order.status).toBe(409)
+      expect(
+        (await a.post('/api/auth/checkout/orders').send(input)).status,
+      ).toBe(409)
+    }
+    expect(await db.order.count({ where: { customerId: users[0] } })).toBe(
+      cancelled.body.status === 'completed' ? 1 : 0,
+    )
+  })
   it('authenticates, checks CSRF, and validates input', async () => {
     expect((await request(app).get('/api/auth/orders')).status).toBe(401)
     expect(
@@ -228,6 +288,10 @@ describe('checkout and orders', () => {
       status: 'completed',
       reference: first.body.reference,
     })
+    expect(
+      (await a.post('/api/auth/checkout/abandon').send({ key: input.key }))
+        .body,
+    ).toEqual({ status: 'completed', reference: first.body.reference })
     expect(
       (await b.post('/api/auth/checkout/recovery').send({ key: input.key }))
         .body,

@@ -10,6 +10,7 @@ import {
   placeOrder,
   quote,
   recoverOrder,
+  abandonOrder,
 } from './service.js'
 
 type Session = Prisma.CustomerSessionGetPayload<{ include: { customer: true } }>
@@ -123,6 +124,36 @@ export function registerCheckout(
         ? { status: 'completed', reference: order.reference }
         : { status: 'missing' },
     )
+  })
+  router.post('/checkout/abandon', async (req, res) => {
+    const current = await session(req)
+    if (!current || !current.customer.verifiedAt) {
+      res.status(401).json({ error: 'Please sign in.' })
+      return
+    }
+    if (!limit(digest(current.customerId))) {
+      res
+        .status(429)
+        .json({ error: 'Too many attempts. Please try again later.' })
+      return
+    }
+    const parsed = z
+      .object({ key: z.string().regex(/^[a-zA-Z0-9_-]{20,80}$/) })
+      .strict()
+      .safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid input' })
+      return
+    }
+    try {
+      res.json(await abandonOrder(db, current, parsed.data.key))
+    } catch (e) {
+      if (e instanceof CheckoutError) {
+        res.status(e.status).json({ error: e.message })
+        return
+      }
+      throw e
+    }
   })
   router.get('/orders', async (req, res) => {
     const current = await session(req)
