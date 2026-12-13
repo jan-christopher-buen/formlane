@@ -225,7 +225,7 @@ describe('catalog API and database constraints', () => {
       'unavailable',
     ])
     expect(res.body.data[0].lineTotal).toBe(20000)
-    expect(res.body.subtotal).toBe(40000)
+    expect(res.body.subtotal).toBe(20000)
     expect(JSON.stringify(res.body)).not.toContain('inventory')
     expect(
       await db.inventory.findUnique({ where: { variantId: prefix + 'as' } }),

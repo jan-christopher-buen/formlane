@@ -86,7 +86,7 @@ export function shoppingRouter(db: PrismaClient) {
         (v.inventory?.quantity ?? 0) >= line.quantity
           ? ('available' as const)
           : ('insufficient' as const)
-      subtotal += total
+      if (status === 'available') subtotal += total
       return {
         variantId: line.variantId,
         quantity: line.quantity,
