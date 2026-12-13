@@ -10,6 +10,7 @@ import {
   loadStored,
 } from '../shopping/state'
 import styles from './ReviewBag.module.css'
+import { overlapKeys, resolveImport, type Resolution } from './resolveImport'
 const guestSchema = z.object({ wishlist: wishlistSchema, cart: cartSchema })
 type Guest = z.infer<typeof guestSchema>
 const line = z.object({
@@ -102,10 +103,21 @@ export function ReviewBag() {
   const [guest, setGuest] = useState(snapshot)
   const mounted = useRef(false)
   const inFlight = useRef(false)
+  const storageRevision = useRef(0)
   useEffect(() => {
     mounted.current = true
+    const changed = (event: StorageEvent) => {
+      if (
+        event.key === null ||
+        event.key === CART_KEY ||
+        event.key === WISHLIST_KEY
+      )
+        storageRevision.current++
+    }
+    window.addEventListener('storage', changed)
     return () => {
       mounted.current = false
+      window.removeEventListener('storage', changed)
     }
   }, [])
   const [data, setData] = useState<z.infer<typeof previewSchema> | null>(null)
@@ -120,6 +132,29 @@ export function ReviewBag() {
   const [result, setResult] = useState('')
   const [blocked, setBlocked] = useState(false)
   const [previous, setPrevious] = useState<Guest | null>(null)
+  const [resolution, setResolution] = useState<{
+    imported: Guest
+    current: Guest
+    storageKey: string
+  } | null>(null)
+  const [choices, setChoices] = useState<Resolution>({})
+  const [resolutionQuote, setResolutionQuote] = useState<z.infer<
+    typeof quote
+  > | null>(null)
+  useEffect(() => {
+    if (!resolution) return
+    let active = true
+    void quoteLines(resolution.current.cart)
+      .then((value) => {
+        if (active) setResolutionQuote(value)
+      })
+      .catch(() => {
+        if (active) setResolutionQuote(null)
+      })
+    return () => {
+      active = false
+    }
+  }, [resolution])
   const load = useCallback(
     async (current: Guest) => {
       if (!customer) return
@@ -127,6 +162,15 @@ export function ReviewBag() {
       setData(null)
       try {
         const attempt = readAttempt(customer.id)
+        if (attempt?.record.completed) {
+          setResolution({
+            imported: guestSchema.parse(JSON.parse(attempt.record.snapshot)),
+            current: snapshot(),
+            storageKey: attempt.storageKey,
+          })
+          setBlocked(true)
+          return
+        }
         if (attempt && attempt.record.snapshot !== encode(current)) {
           const prior = guestSchema.parse(JSON.parse(attempt.record.snapshot))
           setPrevious(prior)
@@ -171,6 +215,7 @@ export function ReviewBag() {
       const attempt = readAttempt(customer.id)
       if (attempt && attempt.record.snapshot !== serialized)
         throw new Error('Device items changed. Review them before combining.')
+      const startRevision = storageRevision.current
       const key = attempt?.record.key || crypto.randomUUID()
       const storageKey = attempt?.storageKey || accountKey(customer.id)
       if (!attempt)
@@ -199,16 +244,29 @@ export function ReviewBag() {
         throw new Error(
           'The import record changed. Device items have been preserved.',
         )
-      if (encode(latest) === serialized) {
+      if (
+        !attempt &&
+        storageRevision.current === startRevision &&
+        encode(latest) === serialized
+      ) {
         localStorage.removeItem(CART_KEY)
         localStorage.removeItem(WISHLIST_KEY)
         localStorage.removeItem(storageKey)
         setResult('Your device items were combined with your account.')
       } else {
-        localStorage.removeItem(storageKey)
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify({
+            customerId: customer.id,
+            snapshot: serialized,
+            key,
+            completed: true,
+          }),
+        )
+        setResolution({ imported: guest, current: latest, storageKey })
         setBlocked(true)
         setResult(
-          'Your account was updated. Newer device changes are preserved. Review them carefully before another import, as they may include items already combined.',
+          'Your account was updated. Resolve overlapping device items before another import.',
         )
       }
       try {
@@ -252,6 +310,78 @@ export function ReviewBag() {
         >
           Review earlier import attempt
         </button>
+      )}
+      {resolution && (
+        <section
+          className={styles.resolution}
+          aria-label="Resolve overlapping device items"
+        >
+          <h2>Resolve device items</h2>
+          <p>
+            Choose whether each overlapping item is new or includes items
+            already combined. Other device items will be kept.
+          </p>
+          {overlapKeys(resolution.imported, resolution.current).map((item) => (
+            <label key={item}>
+              {item.startsWith('cart:')
+                ? `${resolutionQuote?.data.find((line) => line.variantId === item.slice(5))?.product?.name || `Bag variant ${item.slice(5)}`}: ${resolution.current.cart.find((line) => line.variantId === item.slice(5))?.quantity} on device, ${resolution.imported.cart.find((line) => line.variantId === item.slice(5))?.quantity} previously combined`
+                : `Saved item ${item.slice(9)}`}
+              <select
+                value={choices[item] || ''}
+                onChange={(event) =>
+                  setChoices((old) => ({
+                    ...old,
+                    [item]: event.target.value as 'keep' | 'subtract',
+                  }))
+                }
+              >
+                <option value="">Choose an option</option>
+                <option value="keep">Keep all as new device items</option>
+                <option value="subtract">
+                  Remove the previously combined amount
+                </option>
+              </select>
+            </label>
+          ))}
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                if (encode(snapshot()) !== encode(resolution.current))
+                  throw new Error(
+                    'Device items changed again. Reload the review before resolving.',
+                  )
+                const next = resolveImport(
+                  resolution.imported,
+                  resolution.current,
+                  choices,
+                )
+                localStorage.setItem(
+                  WISHLIST_KEY,
+                  JSON.stringify({ version: 1, data: next.wishlist }),
+                )
+                localStorage.setItem(
+                  CART_KEY,
+                  JSON.stringify({ version: 1, data: next.cart }),
+                )
+                localStorage.removeItem(resolution.storageKey)
+                setResolution(null)
+                setResult(
+                  'Device items were updated. Review them before combining again.',
+                )
+                setError('')
+              } catch (e) {
+                setError(
+                  e instanceof Error
+                    ? e.message
+                    : 'Could not update device items.',
+                )
+              }
+            }}
+          >
+            Save device choices
+          </button>
+        </section>
       )}
       {result ? (
         <p role="status">

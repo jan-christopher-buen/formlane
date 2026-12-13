@@ -86,6 +86,8 @@ export function useShopping() {
 }
 type AccountShopping = {
   id: string
+  signOut: () => Promise<void>
+  fetch: (url: string, options: RequestInit) => Promise<Response>
   request: (path: string, body: unknown, method?: string) => Promise<unknown>
 }
 const accountSnapshotSchema = z.object({
@@ -133,6 +135,8 @@ export function ShoppingProvider({
   const mounted = useRef(true)
   const queue = useRef<Promise<void>>(Promise.resolve())
   const [accountReady, setAccountReady] = useState(!account)
+  const [accountError, setAccountError] = useState(false)
+  const [accountAttempt, setAccountAttempt] = useState(0)
   const applyAccount = useCallback(
     (data: unknown) => {
       const snapshot = accountSnapshotSchema.parse(data)
@@ -141,12 +145,14 @@ export function ShoppingProvider({
       applyWishlist(snapshot.wishlist)
       applyCart(snapshot.cart)
       setAccountReady(true)
+      setAccountError(false)
     },
     [applyCart, applyWishlist],
   )
   const refreshAccount = useCallback(
     async (signal?: AbortSignal) => {
-      const response = await fetch('/api/auth/shopping', {
+      if (!account) return
+      const response = await account.fetch('/api/auth/shopping', {
         cache: 'no-store',
         signal,
         headers: account ? { 'X-Formlane-Account': account.id } : {},
@@ -167,22 +173,15 @@ export function ShoppingProvider({
       }
     const controller = new AbortController()
     void refreshAccount(controller.signal).catch(() => {
-      if (!controller.signal.aborted)
-        setWishlistMessage(
-          'Could not load account shopping data. Please refresh to retry.',
-        )
+      if (!controller.signal.aborted) setAccountError(true)
     })
     const sync = (event: StorageEvent) => {
       if (event.key === shoppingEvent)
-        void refreshAccount().catch(() =>
-          setWishlistMessage('Could not refresh account shopping data.'),
-        )
+        void refreshAccount().catch(() => setAccountError(true))
     }
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted)
-        void refreshAccount().catch(() =>
-          setWishlistMessage('Could not refresh account shopping data.'),
-        )
+        void refreshAccount().catch(() => setAccountError(true))
     }
     window.addEventListener('storage', sync)
     window.addEventListener('pageshow', restored)
@@ -192,7 +191,7 @@ export function ShoppingProvider({
       window.removeEventListener('storage', sync)
       window.removeEventListener('pageshow', restored)
     }
-  }, [account, refreshAccount])
+  }, [account, refreshAccount, accountAttempt])
   const accountMutation = useCallback(
     (path: string, body: () => unknown) => {
       if (!account || !accountReady) {
@@ -449,7 +448,41 @@ export function ShoppingProvider({
         </p>
       )}
       {wishlistMessage && <p role="status">{wishlistMessage}</p>}
-      {children}
+      {account && (!accountReady || accountError) ? (
+        <div role={accountError ? 'alert' : 'status'}>
+          {accountError ? (
+            <>
+              Account shopping data is unavailable.{' '}
+              <button
+                onClick={() => {
+                  setAccountError(false)
+                  setAccountReady(false)
+                  setAccountAttempt((value) => value + 1)
+                }}
+              >
+                Try again
+              </button>{' '}
+              <button
+                onClick={() =>
+                  void account
+                    .signOut()
+                    .catch(() =>
+                      setWishlistMessage(
+                        'Could not sign out. Please try again.',
+                      ),
+                    )
+                }
+              >
+                Sign out
+              </button>
+            </>
+          ) : (
+            'Loading account shopping data…'
+          )}
+        </div>
+      ) : (
+        children
+      )}
     </Context.Provider>
   )
 }

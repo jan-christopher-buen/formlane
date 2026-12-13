@@ -36,10 +36,13 @@ function RoutedApp() {
     if (!id) return undefined
     return {
       id,
+      signOut: auth.logout,
+      fetch: (url: string, options: RequestInit) =>
+        auth.authenticatedFetch(url, options, id),
       request: (path: string, body: unknown, method?: string) =>
         auth.request(path, body, method, id),
     }
-  }, [auth.customer?.id, auth.request])
+  }, [auth.customer?.id, auth.request, auth.authenticatedFetch, auth.logout])
   const path = window.location.pathname
   let page: ReactNode
   if (auth.status === 'loading')

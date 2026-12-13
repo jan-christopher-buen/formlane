@@ -24,6 +24,11 @@ type Auth = {
     method?: string,
     expectedId?: string,
   ) => Promise<unknown>
+  authenticatedFetch: (
+    url: string,
+    options: RequestInit,
+    expectedId: string,
+  ) => Promise<Response>
   refresh: () => Promise<Customer | null>
   logout: () => Promise<void>
 }
@@ -89,6 +94,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('storage', cross)
     }
   }, [refresh])
+  const authenticatedFetch = useCallback(
+    async (url: string, options: RequestInit, expectedId: string) => {
+      const response = await fetch(url, options)
+      if (response.status === 401 && customerRef.current?.id === expectedId) {
+        try {
+          await refresh()
+        } catch {
+          /* Session status remains an explicit error. */
+        }
+      }
+      return response
+    },
+    [refresh],
+  )
   const request = useCallback(
     async (
       path: string,
@@ -102,6 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { csrfToken } = z
         .object({ csrfToken: z.string() })
         .parse(await csrfRes.json())
+      const accountId = expectedId || customerRef.current?.id
       const response = await fetch(`/api/auth${path}`, {
         method,
         headers: {
@@ -114,6 +134,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify(body),
         cache: 'no-store',
       })
+      if (
+        response.status === 401 &&
+        accountId &&
+        customerRef.current?.id === accountId
+      ) {
+        try {
+          await refresh()
+        } catch {
+          /* Do not replay failed mutations. */
+        }
+      }
       const data: unknown = await response.json()
       if (!response.ok) {
         const result = z.object({ error: z.string() }).safeParse(data)
@@ -125,7 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return data
     },
-    [],
+    [refresh],
   )
   const logout = useCallback(async () => {
     ++generation.current
@@ -147,7 +178,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [request])
   return (
-    <Context.Provider value={{ status, customer, request, refresh, logout }}>
+    <Context.Provider
+      value={{ status, customer, request, authenticatedFetch, refresh, logout }}
+    >
       {children}
     </Context.Provider>
   )

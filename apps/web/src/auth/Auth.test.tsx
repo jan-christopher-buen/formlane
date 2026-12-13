@@ -197,12 +197,17 @@ it('preserves device items after a failed merge and retries with the same idempo
   expect(localStorage.getItem('formlane.cart.v1')).not.toBeNull()
   fireEvent.click(combine)
   expect(
-    await screen.findByText(/device items were combined/i),
+    await screen.findByRole('heading', { name: 'Resolve device items' }),
   ).toBeInTheDocument()
+  for (const select of screen.getAllByRole('combobox'))
+    fireEvent.change(select, { target: { value: 'subtract' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save device choices' }))
   expect(keys).toHaveLength(2)
   expect(keys[0]).toBe(keys[1])
-  expect(localStorage.getItem('formlane.cart.v1')).toBeNull()
-  expect(localStorage.getItem('formlane.wishlist.v1')).toBeNull()
+  expect(JSON.parse(localStorage.getItem('formlane.cart.v1')!).data).toEqual([])
+  expect(
+    JSON.parse(localStorage.getItem('formlane.wishlist.v1')!).data,
+  ).toEqual([])
 })
 it('clears private account content when another tab ends the session', async () => {
   window.history.replaceState({}, '', '/account')
@@ -359,8 +364,10 @@ it('reviews and retries an earlier attempt without deleting newer device items',
   )
   fireEvent.click(await screen.findByRole('button', { name: 'Combine bags' }))
   expect(
-    await screen.findByText(/Newer device changes are preserved/),
+    await screen.findByRole('heading', { name: 'Resolve device items' }),
   ).toBeInTheDocument()
+  expect(localStorage.getItem('formlane.wishlist.v1')).toContain('bag')
+  fireEvent.click(screen.getByRole('button', { name: 'Save device choices' }))
   expect(sent).toMatchObject({
     key: 'prior-idempotency-key-123456',
     guest: original,
@@ -488,8 +495,74 @@ it('refreshes a stale preview and keeps the same retry key before reconfirming',
   await waitFor(() => expect(previewVersion).toBe(2))
   fireEvent.click(screen.getByRole('button', { name: 'Combine bags' }))
   expect(
-    await screen.findByText(/device items were combined/i),
+    await screen.findByRole('heading', { name: 'Resolve device items' }),
   ).toBeInTheDocument()
+  fireEvent.change(screen.getByRole('combobox'), {
+    target: { value: 'subtract' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save device choices' }))
+  expect(
+    JSON.parse(localStorage.getItem('formlane.wishlist.v1')!).data,
+  ).toEqual([])
   expect(keys).toHaveLength(2)
   expect(keys[0]).toBe(keys[1])
+})
+it('revalidates an expired session on a shopping 401 without clearing guest data', async () => {
+  window.history.replaceState({}, '', '/account')
+  localStorage.setItem(
+    'formlane.wishlist.v1',
+    JSON.stringify({ version: 1, data: ['shirt'] }),
+  )
+  let checks = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === '/api/auth/session')
+        return {
+          ok: true,
+          json: async () => ({ customer: checks++ === 0 ? customer : null }),
+        }
+      if (url === '/api/auth/shopping')
+        return {
+          ok: false,
+          status: 401,
+          json: async () => ({ error: 'Please sign in.' }),
+        }
+      throw new Error('Unexpected request')
+    }),
+  )
+  render(<App />)
+  expect(
+    await screen.findByRole('link', { name: 'sign in' }),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/Hello, Sam/)).not.toBeInTheDocument()
+  expect(localStorage.getItem('formlane.wishlist.v1')).toContain('shirt')
+  expect(checks).toBe(2)
+})
+it('shows account shopping load failure and retries rather than showing an empty wishlist', async () => {
+  window.history.replaceState({}, '', '/wishlist')
+  let attempts = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === '/api/auth/session')
+        return { ok: true, json: async () => ({ customer }) }
+      if (url === '/api/auth/shopping') {
+        attempts++
+        if (attempts === 1) throw new Error('offline')
+        return {
+          ok: true,
+          json: async () => ({ wishlist: [], cart: [], version: 0 }),
+        }
+      }
+      throw new Error('Unexpected request')
+    }),
+  )
+  render(<App />)
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Account shopping data is unavailable',
+  )
+  expect(screen.queryByText(/Your wishlist is empty/)).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText(/Your wishlist is empty/)).toBeInTheDocument()
 })
