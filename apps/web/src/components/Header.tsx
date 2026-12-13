@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import styles from '../App.module.css'
+import { useShopping } from '../shopping/ShoppingProvider'
+import shoppingStyles from '../shopping/Shopping.module.css'
 
 function Icon({
   name,
@@ -37,6 +39,8 @@ function Icon({
   )
 }
 export function Header() {
+  const { wishlist, cart, open } = useShopping()
+  const quantity = cart.reduce((n, item) => n + item.quantity, 0)
   const [panel, setPanel] = useState<'menu' | 'search' | null>(null)
   const menu = panel === 'menu'
   const search = panel === 'search'
@@ -98,21 +102,24 @@ export function Header() {
           >
             <Icon name="search" />
           </button>
-          <button
-            className={styles.icon}
-            aria-label="Wishlist coming soon"
-            title="Wishlist coming soon"
-            disabled
+          <a
+            className={shoppingStyles.headerControl}
+            aria-label={`Wishlist (${wishlist.length})`}
+            href="/wishlist"
           >
             <Icon name="heart" />
-          </button>
+            <span aria-hidden="true">{wishlist.length || ''}</span>
+          </a>
           <button
-            className={styles.icon}
-            aria-label="Shopping bag coming soon"
-            title="Shopping bag coming soon"
-            disabled
+            className={shoppingStyles.headerControl}
+            aria-label={`Shopping bag (${quantity})`}
+            onClick={() => {
+              setPanel(null)
+              open()
+            }}
           >
             <Icon name="bag" />
+            <span aria-hidden="true">{quantity || ''}</span>
           </button>
         </div>
       </header>

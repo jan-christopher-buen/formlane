@@ -199,6 +199,65 @@ afterAll(async () => {
   }
 })
 describe('catalog API and database constraints', () => {
+  it('quotes authoritative prices without exposing or changing inventory', async () => {
+    const before = await db.inventory.findUnique({
+      where: { variantId: prefix + 'as' },
+    })
+    const res = await request(app)
+      .post('/api/cart/validate')
+      .send({
+        lines: [
+          { variantId: prefix + 'as', quantity: 2 },
+          { variantId: prefix + 'am', quantity: 1 },
+          { variantId: prefix + 'draft', quantity: 1 },
+          { variantId: prefix + 'bs', quantity: 1 },
+          { variantId: prefix + 'inactive', quantity: 1 },
+          { variantId: prefix + 'missing', quantity: 1 },
+        ],
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.data.map((x: { status: string }) => x.status)).toEqual([
+      'available',
+      'insufficient',
+      'unavailable',
+      'insufficient',
+      'unavailable',
+      'unavailable',
+    ])
+    expect(res.body.data[0].lineTotal).toBe(20000)
+    expect(res.body.subtotal).toBe(20000)
+    expect(JSON.stringify(res.body)).not.toContain('inventory')
+    expect(
+      await db.inventory.findUnique({ where: { variantId: prefix + 'as' } }),
+    ).toEqual(before)
+  })
+  it('rejects invalid cart requests and batches public wishlist entries', async () => {
+    for (const lines of [
+      [{ variantId: prefix + 'as', quantity: 0 }],
+      [{ variantId: prefix + 'as', quantity: 21 }],
+      [{ variantId: prefix + 'as', quantity: 1, price: 1 }],
+      [
+        { variantId: prefix + 'as', quantity: 1 },
+        { variantId: prefix + 'as', quantity: 1 },
+      ],
+      Array.from({ length: 51 }, (_, i) => ({
+        variantId: 'item' + i,
+        quantity: 1,
+      })),
+    ]) {
+      expect(
+        (await request(app).post('/api/cart/validate').send({ lines })).status,
+      ).toBe(400)
+    }
+    const res = await request(app)
+      .post('/api/wishlist/products')
+      .send({ slugs: [prefix + 'a', prefix + 'draft'] })
+    expect(res.status).toBe(200)
+    expect(res.body.data.map((x: { slug: string }) => x.slug)).toEqual([
+      prefix + 'a',
+    ])
+  })
+
   it('lists visible products, sorts, paginates, and filters names case-insensitively', async () => {
     const res = await request(app)
       .get('/api/products')

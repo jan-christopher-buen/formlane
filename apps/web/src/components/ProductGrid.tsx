@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { price, type Product } from '../api'
 import styles from '../App.module.css'
 import imageManifest from '../image-manifest.json'
+import { WishlistButton } from '../shopping/WishlistButton'
 const productImages: Record<string, boolean> = imageManifest
 
 function ProductCard({ product }: { product: Product }) {
@@ -12,7 +13,8 @@ function ProductCard({ product }: { product: Product }) {
     Object.hasOwn(productImages, product.slug) &&
     product.image?.path === `${base}/main.webp`
   return (
-    <article className={styles.card}>
+    <article className={styles.card} style={{ position: 'relative' }}>
+      <WishlistButton slug={product.slug} name={product.name} overlay />
       <a
         href={`/products/${product.slug}`}
         onMouseEnter={() => setHovered(true)}
