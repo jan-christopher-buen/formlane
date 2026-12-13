@@ -1,72 +1,131 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { price } from '../api'
 import { updateMetadata } from '../metadata'
 import { useShopping, type Quote } from './ShoppingProvider'
 import { WishlistButton } from './WishlistButton'
+import { ShoppingImage } from './ShoppingImage'
+import type { CartLine } from './state'
 import styles from './Shopping.module.css'
 type Line = Quote['data'][number]
-function CartItem({ line }: { line: Line }) {
-  const { setQuantity, remove } = useShopping()
+function CartItem({
+  line,
+  saved,
+  checking,
+  onRemove,
+}: {
+  line: CartLine
+  saved?: Line
+  checking: boolean
+  onRemove: (id: string) => void
+}) {
+  const { setQuantity } = useShopping()
+  const row = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const element = row.current
+    return () => {
+      if (element?.contains(document.activeElement))
+        element.parentElement?.focus()
+    }
+  }, [])
+  const minus = useRef<HTMLButtonElement>(null)
+  const plus = useRef<HTMLButtonElement>(null)
+  const removeButton = useRef<HTMLButtonElement>(null)
+  const plusFocused = useRef(false)
+  const product = saved?.product
+  const unavailable = saved?.status !== 'available'
+  const increaseDisabled = line.quantity >= 20 || unavailable
+  useLayoutEffect(() => {
+    if (increaseDisabled && plusFocused.current) {
+      if (line.quantity > 1) minus.current?.focus()
+      else removeButton.current?.focus()
+      plusFocused.current = false
+    }
+  }, [increaseDisabled, line.quantity])
   return (
-    <article className={styles.row}>
-      {line.product?.image ? (
+    <article ref={row} className={styles.row}>
+      {product ? (
         <a
-          href={`/products/${line.product.slug}`}
-          aria-label={`View ${line.product.name}`}
+          href={`/products/${product.slug}`}
+          aria-label={`View ${product.name}`}
         >
-          <img src={line.product.image.path} alt="" width="400" height="400" />
+          <ShoppingImage
+            slug={product.slug}
+            image={product.image}
+            sizes="(max-width: 700px) 35vw, 220px"
+          />
         </a>
       ) : (
-        <div>Image unavailable</div>
+        <div className={styles.imageFallback}>Image unavailable</div>
       )}
       <div>
         <div className={styles.rowTop}>
-          {line.product ? (
-            <a href={`/products/${line.product.slug}`}>{line.product.name}</a>
+          {product ? (
+            <a href={`/products/${product.slug}`}>{product.name}</a>
           ) : (
-            <span>Unavailable item</span>
+            <span>Unavailable item ({line.variantId})</span>
           )}
-          {line.lineTotal !== undefined && <span>{price(line.lineTotal)}</span>}
+          {!checking && saved?.lineTotal !== undefined && (
+            <span>{price(saved.lineTotal)}</span>
+          )}
         </div>
-        {line.product && (
+        {product && (
           <p>
-            {line.color} / {line.size}
+            {saved?.color} / {saved?.size}
           </p>
         )}
-        {line.status !== 'available' && (
+        {!checking && saved?.status !== 'available' && (
           <p className={styles.error}>
-            {line.status === 'insufficient'
+            {saved?.status === 'insufficient' && line.quantity > 1
               ? 'Requested quantity unavailable. Reduce the quantity or remove this item.'
-              : 'This item is no longer available.'}
+              : 'This item is unavailable. Remove it or try again later.'}{' '}
+            This item is excluded from the subtotal.
           </p>
         )}
         <div className={styles.quantity}>
           <button
-            aria-label={`Decrease quantity for ${line.product?.name ?? 'unavailable item'} ${line.color ?? ''} ${line.size ?? ''}`}
+            ref={minus}
+            aria-label={`Decrease quantity for ${product?.name ?? line.variantId} ${saved?.color ?? ''} ${saved?.size ?? ''}`}
             disabled={line.quantity <= 1}
-            onClick={() => setQuantity(line.variantId, line.quantity - 1)}
+            onClick={() => {
+              if (line.quantity === 2) {
+                if (increaseDisabled) removeButton.current?.focus()
+                else plus.current?.focus()
+              }
+              setQuantity(line.variantId, line.quantity - 1)
+            }}
           >
             −
           </button>
           <span aria-label="Quantity">{line.quantity}</span>
           <button
-            aria-label={`Increase quantity for ${line.product?.name ?? 'unavailable item'} ${line.color ?? ''} ${line.size ?? ''}`}
-            disabled={line.quantity >= 20}
-            onClick={() => setQuantity(line.variantId, line.quantity + 1)}
+            ref={plus}
+            onFocus={() => {
+              plusFocused.current = true
+            }}
+            onBlur={() => {
+              plusFocused.current = false
+            }}
+            aria-label={`Increase quantity for ${product?.name ?? line.variantId} ${saved?.color ?? ''} ${saved?.size ?? ''}`}
+            disabled={increaseDisabled}
+            onClick={() => {
+              if (line.quantity === 19) minus.current?.focus()
+              setQuantity(line.variantId, line.quantity + 1)
+            }}
           >
             +
           </button>
         </div>
         <div className={styles.rowActions}>
           <button
+            ref={removeButton}
             className={styles.textButton}
-            aria-label={`Remove ${line.product?.name ?? 'unavailable item'} ${line.color ?? ''} ${line.size ?? ''} from bag`}
-            onClick={() => remove(line.variantId)}
+            aria-label={`Remove ${product?.name ?? line.variantId} ${saved?.color ?? ''} ${saved?.size ?? ''} from bag`}
+            onClick={() => onRemove(line.variantId)}
           >
             Remove
           </button>
-          {line.product && (
-            <WishlistButton slug={line.product.slug} name={line.product.name} />
+          {product && (
+            <WishlistButton slug={product.slug} name={product.name} />
           )}
         </div>
       </div>
@@ -75,30 +134,37 @@ function CartItem({ line }: { line: Line }) {
 }
 function CartContent() {
   const { cart, quote, status, retry, remove } = useShopping()
-  if (!cart.length)
-    return (
-      <p className={styles.message}>
-        Your shopping bag is empty. <a href="/shop">Continue shopping</a>
-      </p>
-    )
-  if (status === 'error')
-    return (
-      <div role="alert">
-        Unable to check your bag. <button onClick={retry}>Try again</button>
-        {cart.map((x) => (
-          <p key={x.variantId}>
-            <button onClick={() => remove(x.variantId)}>Remove item</button>
-          </p>
-        ))}
-      </div>
-    )
-  if (status === 'loading' || !quote)
-    return <p role="status">Checking your bag…</p>
+  const container = useRef<HTMLDivElement>(null)
+  const removeItem = (id: string) => {
+    container.current?.focus()
+    remove(id)
+  }
   return (
-    <div aria-live="polite">
-      {quote.data.map((line) => (
-        <CartItem key={line.variantId} line={line} />
-      ))}
+    <div ref={container} tabIndex={-1}>
+      {status === 'loading' && cart.length > 0 && (
+        <p role="status">Checking your bag…</p>
+      )}
+      {status === 'error' && (
+        <p role="alert">
+          Unable to check your bag. Prices are not confirmed.{' '}
+          <button onClick={retry}>Try again</button>
+        </p>
+      )}
+      {!cart.length ? (
+        <p className={styles.message}>
+          Your shopping bag is empty. <a href="/shop">Continue shopping</a>
+        </p>
+      ) : (
+        cart.map((line) => (
+          <CartItem
+            key={line.variantId}
+            line={line}
+            saved={quote?.data.find((x) => x.variantId === line.variantId)}
+            checking={status !== 'ready'}
+            onRemove={removeItem}
+          />
+        ))
+      )}
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { price } from '../api'
 import { updateMetadata } from '../metadata'
 import { useShopping } from './ShoppingProvider'
 import { WishlistButton } from './WishlistButton'
+import { ShoppingImage } from './ShoppingImage'
 import styles from './Shopping.module.css'
 const item = z.object({
   name: z.string(),
@@ -74,18 +75,12 @@ export function WishlistPage() {
             const p = items.find((x) => x.slug === slug)
             return p ? (
               <article className={styles.wishCard} key={slug}>
-                <a href={`/products/${slug}`}>
-                  {p.image ? (
-                    <img
-                      src={p.image.path}
-                      alt=""
-                      width="400"
-                      height="400"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div>Image coming soon</div>
-                  )}
+                <a href={`/products/${slug}`} aria-label={`View ${p.name}`}>
+                  <ShoppingImage
+                    slug={slug}
+                    image={p.image}
+                    sizes="(max-width: 700px) 50vw, 25vw"
+                  />
                 </a>
                 <WishlistButton slug={slug} name={p.name} overlay />
                 <div className={styles.wishMeta}>
@@ -100,7 +95,10 @@ export function WishlistPage() {
             ) : (
               <article key={slug}>
                 <p>This saved item is no longer available.</p>
-                <button onClick={() => toggle(slug)}>
+                <button
+                  aria-label={`Remove unavailable item ${slug} from wishlist`}
+                  onClick={() => toggle(slug)}
+                >
                   Remove from wishlist
                 </button>
               </article>
