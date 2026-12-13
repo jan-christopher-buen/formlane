@@ -299,3 +299,19 @@ it('warns on whitespace-only search URLs', async () => {
   render(<App />)
   expect(screen.getByRole('alert')).toHaveTextContent('Enter a search term')
 })
+
+it('requires a valid selected variant before adding to the bag', async () => {
+  window.history.pushState({}, '', '/products/cotton-shirt')
+  mockApi()
+  render(<App />)
+  await screen.findByRole('heading', { name: 'Cotton Shirt' })
+  fireEvent.click(screen.getByRole('button', { name: 'Add to bag' }))
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Choose an available size',
+  )
+  expect(
+    vi
+      .mocked(fetch)
+      .mock.calls.some(([url]) => String(url).includes('/api/cart/validate')),
+  ).toBe(false)
+})
