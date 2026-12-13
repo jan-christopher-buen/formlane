@@ -221,6 +221,20 @@ describe('checkout and orders', () => {
     ])
     expect(first.status).toBe(200)
     expect(duplicate.body.reference).toBe(first.body.reference)
+    const recovered = await a
+      .post('/api/auth/checkout/recovery')
+      .send({ key: input.key })
+    expect(recovered.body).toEqual({
+      status: 'completed',
+      reference: first.body.reference,
+    })
+    expect(
+      (await b.post('/api/auth/checkout/recovery').send({ key: input.key }))
+        .body,
+    ).toEqual({ status: 'missing' })
+    expect(
+      (await a.post('/api/auth/checkout/recovery').send({ key: 'bad' })).status,
+    ).toBe(400)
     expect(first.body).not.toHaveProperty('requestHash')
     expect(
       (

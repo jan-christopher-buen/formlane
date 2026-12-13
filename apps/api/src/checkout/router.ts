@@ -9,6 +9,7 @@ import {
   orderHistory,
   placeOrder,
   quote,
+  recoverOrder,
 } from './service.js'
 
 type Session = Prisma.CustomerSessionGetPayload<{ include: { customer: true } }>
@@ -101,6 +102,27 @@ export function registerCheckout(
       }
       throw e
     }
+  })
+  router.post('/checkout/recovery', async (req, res) => {
+    const current = await session(req)
+    if (!current || !current.customer.verifiedAt) {
+      res.status(401).json({ error: 'Please sign in.' })
+      return
+    }
+    const parsed = z
+      .object({ key: z.string().regex(/^[a-zA-Z0-9_-]{20,80}$/) })
+      .strict()
+      .safeParse(req.body)
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid input' })
+      return
+    }
+    const order = await recoverOrder(db, current.customerId, parsed.data.key)
+    res.json(
+      order
+        ? { status: 'completed', reference: order.reference }
+        : { status: 'missing' },
+    )
   })
   router.get('/orders', async (req, res) => {
     const current = await session(req)

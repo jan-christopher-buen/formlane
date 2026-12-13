@@ -324,3 +324,13 @@ export async function orderDetail(
     select: orderSelect,
   })
 }
+export async function recoverOrder(
+  db: PrismaClient,
+  customerId: string,
+  key: string,
+) {
+  return db.order.findUnique({
+    where: { customerId_idempotencyKey: { customerId, idempotencyKey: key } },
+    select: { reference: true },
+  })
+}
