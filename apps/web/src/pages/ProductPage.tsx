@@ -6,12 +6,17 @@ import { Result } from '../components/Result'
 import { NotFound } from './NotFound'
 import styles from '../App.module.css'
 import imageManifest from '../image-manifest.json'
+import { useShopping } from '../shopping/ShoppingProvider'
+import { WishlistButton } from '../shopping/WishlistButton'
 const productImages: Record<string, boolean> = imageManifest
 
 export function ProductPage({ slug }: { slug: string }) {
   const state = useResource<{ data: Detail }>(
     `/api/products/${encodeURIComponent(slug)}`,
   )
+  const { add } = useShopping()
+  const [adding, setAdding] = useState(false)
+  const [addError, setAddError] = useState('')
   const [color, setColor] = useState('')
   const [size, setSize] = useState('')
   const [photo, setPhoto] = useState(0)
@@ -95,6 +100,7 @@ export function ProductPage({ slug }: { slug: string }) {
                   {product.category.name} / {product.productType.name}
                 </p>
                 <h1>{product.name}</h1>
+                <WishlistButton slug={product.slug} name={product.name} />
                 <p className={styles.price}>{price(product.price)}</p>
                 <p>{product.description}</p>
                 <p className={styles.photoNote}>
@@ -161,9 +167,33 @@ export function ProductPage({ slug }: { slug: string }) {
                           : 'Unavailable'
                         : 'Select a size to check availability'}
                 </p>
-                <p className={styles.future}>
-                  Shopping bag and checkout are coming soon.
-                </p>
+                <button
+                  className={styles.button}
+                  disabled={adding}
+                  onClick={async (event) => {
+                    const trigger = event.currentTarget
+                    if (!selected?.available) {
+                      setAddError('Choose an available size and color first.')
+                      return
+                    }
+                    setAdding(true)
+                    setAddError('')
+                    try {
+                      await add(selected.id, trigger)
+                    } catch (error) {
+                      setAddError(
+                        error instanceof Error && !(error instanceof TypeError)
+                          ? error.message
+                          : 'Could not check availability. Check your connection and try again.',
+                      )
+                    } finally {
+                      setAdding(false)
+                    }
+                  }}
+                >
+                  {adding ? 'Checking availability…' : 'Add to bag'}
+                </button>
+                {addError && <p role="alert">{addError}</p>}
                 <details>
                   <summary>Materials</summary>
                   <p>{product.materials}</p>
