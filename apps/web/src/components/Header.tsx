@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import styles from '../App.module.css'
 import { useShopping } from '../shopping/ShoppingProvider'
+import { useAuth } from '../auth/AuthProvider'
 import shoppingStyles from '../shopping/Shopping.module.css'
 
 function Icon({
   name,
 }: {
-  name: 'search' | 'heart' | 'bag' | 'menu' | 'close'
+  name: 'search' | 'account' | 'heart' | 'bag' | 'menu' | 'close'
 }) {
   return (
     <svg
@@ -22,6 +23,11 @@ function Icon({
         <>
           <circle cx="10.5" cy="10.5" r="7.5" />
           <path d="m16 16 5 5" />
+        </>
+      ) : name === 'account' ? (
+        <>
+          <circle cx="12" cy="7" r="4" />
+          <path d="M4 21a8 8 0 0 1 16 0Z" />
         </>
       ) : name === 'heart' ? (
         <path d="M20.8 4.8a5.5 5.5 0 0 0-7.8 0L12 5.9l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.4a5.5 5.5 0 0 0 0-7.8Z" />
@@ -40,6 +46,7 @@ function Icon({
 }
 export function Header() {
   const { wishlist, cart, open } = useShopping()
+  const { customer } = useAuth()
   const quantity = cart.reduce((n, item) => n + item.quantity, 0)
   const [panel, setPanel] = useState<'menu' | 'search' | null>(null)
   const menu = panel === 'menu'
@@ -102,6 +109,13 @@ export function Header() {
           >
             <Icon name="search" />
           </button>
+          <a
+            className={shoppingStyles.headerControl}
+            href={customer ? '/account' : '/sign-in'}
+            aria-label={customer ? 'Account' : 'Sign in'}
+          >
+            <Icon name="account" />
+          </a>
           <a
             className={shoppingStyles.headerControl}
             aria-label={`Wishlist (${wishlist.length})`}

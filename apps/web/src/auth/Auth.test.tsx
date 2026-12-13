@@ -1,0 +1,251 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { App } from '../App'
+
+const customer = {
+  id: 'customer-one',
+  firstName: 'Sam',
+  email: 'sam@example.test',
+}
+function setup(session: typeof customer | null = null) {
+  const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === '/api/auth/session')
+      return { ok: true, json: async () => ({ customer: session }) }
+    if (url === '/api/auth/shopping')
+      return {
+        ok: true,
+        json: async () => ({ wishlist: [], cart: [], version: 0 }),
+      }
+    if (url === '/api/auth/csrf')
+      return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+    if (url === '/api/auth/register' || url === '/api/auth/resend-verification')
+      return { ok: true, json: async () => ({ message: 'ok' }) }
+    if (url === '/api/auth/login')
+      return {
+        ok: false,
+        json: async () => ({ error: 'Invalid email or password.' }),
+      }
+    if (url === '/api/auth/profile' && options?.method === 'PATCH')
+      return { ok: true, json: async () => ({ customer }) }
+    return {
+      ok: true,
+      json: async () => ({
+        data: [],
+        pagination: { page: 1, limit: 12, total: 0, totalPages: 0 },
+      }),
+    }
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+afterEach(() => {
+  localStorage.clear()
+  window.history.replaceState({}, '', '/')
+  vi.unstubAllGlobals()
+})
+it('protects the account page until the session is resolved', async () => {
+  window.history.replaceState({}, '', '/account')
+  setup()
+  render(<App />)
+  expect(screen.getByRole('status')).toHaveTextContent('Checking your session')
+  const link = await screen.findByRole('link', { name: 'sign in' })
+  expect(link).toHaveAttribute('href', '/sign-in?returnTo=%2Faccount')
+  expect(screen.queryByText(/Hello,/)).not.toBeInTheDocument()
+})
+it('renders the authenticated header and private account only for an authenticated session', async () => {
+  window.history.replaceState({}, '', '/account')
+  setup(customer)
+  render(<App />)
+  expect(
+    await screen.findByRole('heading', { name: 'Hello, Sam.' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText('Verified email: sam@example.test'),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Account' })).toHaveAttribute(
+    'href',
+    '/account',
+  )
+})
+it('submits registration and supports password visibility', async () => {
+  window.history.replaceState({}, '', '/create-account')
+  const fetchMock = setup()
+  render(<App />)
+  fireEvent.change(await screen.findByLabelText('First name'), {
+    target: { value: 'Sam' },
+  })
+  fireEvent.change(screen.getByLabelText('Email address'), {
+    target: { value: 'sam@example.test' },
+  })
+  const password = screen.getByLabelText('Password')
+  fireEvent.change(password, { target: { value: 'a long pass phrase' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
+  expect(password).toHaveAttribute('type', 'text')
+  fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+  expect(
+    await screen.findByText(/check your email for a verification link/i),
+  ).toBeInTheDocument()
+  const call = fetchMock.mock.calls.find(
+    ([url]) => url === '/api/auth/register',
+  )!
+  expect(JSON.parse(String(call[1]?.body))).toEqual({
+    firstName: 'Sam',
+    email: 'sam@example.test',
+    password: 'a long pass phrase',
+  })
+  expect(call[1]?.headers).toMatchObject({ 'X-CSRF-Token': 'test-csrf' })
+})
+it('shows and focuses a generic sign-in error', async () => {
+  window.history.replaceState({}, '', '/sign-in')
+  setup()
+  render(<App />)
+  fireEvent.change(await screen.findByLabelText('Email address'), {
+    target: { value: 'sam@example.test' },
+  })
+  fireEvent.change(screen.getByLabelText('Password'), {
+    target: { value: 'wrong password' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Invalid email or password.',
+  )
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+})
+it('removes reset tokens from the address while keeping the form usable', async () => {
+  window.history.replaceState({}, '', '/reset-password#token=example-token')
+  setup()
+  render(<App />)
+  expect(
+    await screen.findByRole('heading', { name: 'Reset password' }),
+  ).toBeInTheDocument()
+  await waitFor(() => expect(window.location.hash).toBe(''))
+  expect(screen.getByLabelText('Password')).toBeInTheDocument()
+  expect(screen.queryByText(/missing its token/)).not.toBeInTheDocument()
+})
+it('preserves device items after a failed merge and retries with the same idempotency key', async () => {
+  window.history.replaceState({}, '', '/review-bag')
+  const guest = {
+    wishlist: ['shirt'],
+    cart: [{ variantId: 'one', quantity: 2 }],
+  }
+  localStorage.setItem(
+    'formlane.wishlist.v1',
+    JSON.stringify({ version: 1, data: guest.wishlist }),
+  )
+  localStorage.setItem(
+    'formlane.cart.v1',
+    JSON.stringify({ version: 1, data: guest.cart }),
+  )
+  const keys: string[] = []
+  let calls = 0
+  const quote = {
+    data: [
+      {
+        variantId: 'one',
+        quantity: 2,
+        status: 'available',
+        product: { name: 'Shirt', slug: 'shirt', price: 1000, image: null },
+        color: 'Sand',
+        size: 'M',
+        lineTotal: 2000,
+      },
+    ],
+    subtotal: 2000,
+    currency: 'PHP',
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/api/auth/session')
+        return { ok: true, json: async () => ({ customer }) }
+      if (url === '/api/auth/shopping')
+        return {
+          ok: true,
+          json: async () => ({ wishlist: [], cart: [], version: 0 }),
+        }
+      if (url === '/api/auth/csrf')
+        return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+      if (url === '/api/cart/validate')
+        return { ok: true, json: async () => quote }
+      if (url === '/api/auth/shopping/preview')
+        return {
+          ok: true,
+          json: async () => ({
+            version: 0,
+            account: { wishlist: [], cart: [] },
+            guest,
+            combined: { ...guest, conflicts: [] },
+            quote,
+          }),
+        }
+      if (url === '/api/auth/shopping/combine') {
+        keys.push(JSON.parse(String(options?.body)).key)
+        calls++
+        return calls === 1
+          ? { ok: false, json: async () => ({ error: 'Temporary failure' }) }
+          : { ok: true, json: async () => ({ message: 'ok' }) }
+      }
+      throw new Error(`Unexpected request ${url}`)
+    }),
+  )
+  render(<App />)
+  const combine = await screen.findByRole('button', { name: 'Combine bags' })
+  fireEvent.click(combine)
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Temporary failure',
+  )
+  expect(localStorage.getItem('formlane.cart.v1')).not.toBeNull()
+  fireEvent.click(combine)
+  expect(
+    await screen.findByText(/device items were combined/i),
+  ).toBeInTheDocument()
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toBe(keys[1])
+  expect(localStorage.getItem('formlane.cart.v1')).toBeNull()
+  expect(localStorage.getItem('formlane.wishlist.v1')).toBeNull()
+})
+it('clears private account content when another tab ends the session', async () => {
+  window.history.replaceState({}, '', '/account')
+  let signedIn = true
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === '/api/auth/session')
+        return {
+          ok: true,
+          json: async () => ({ customer: signedIn ? customer : null }),
+        }
+      if (url === '/api/auth/shopping')
+        return {
+          ok: true,
+          json: async () => ({ wishlist: ['shirt'], cart: [], version: 1 }),
+        }
+      return {
+        ok: true,
+        json: async () => ({
+          data: [],
+          pagination: { page: 1, limit: 12, total: 0, totalPages: 0 },
+        }),
+      }
+    }),
+  )
+  render(<App />)
+  expect(
+    await screen.findByRole('heading', { name: 'Hello, Sam.' }),
+  ).toBeInTheDocument()
+  signedIn = false
+  fireEvent(
+    window,
+    new StorageEvent('storage', {
+      key: 'formlane.auth.changed',
+      newValue: 'new-session',
+    }),
+  )
+  expect(
+    await screen.findByRole('link', { name: 'sign in' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByText('Verified email: sam@example.test'),
+  ).not.toBeInTheDocument()
+  expect(localStorage.getItem('formlane.wishlist.v1')).toBeNull()
+})

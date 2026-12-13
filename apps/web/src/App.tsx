@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
+import { AuthProvider, useAuth } from './auth/AuthProvider'
+import { AuthPage, AccountPage } from './auth/AuthPages'
+import { ReviewBag } from './auth/ReviewBag'
 import { Header } from './components/Header'
 import { Footer } from './components/Footer'
 import { Home } from './pages/Home'
@@ -20,9 +23,74 @@ function Layout({ children }: { children: ReactNode }) {
   )
 }
 export function App() {
+  return (
+    <AuthProvider>
+      <RoutedApp />
+    </AuthProvider>
+  )
+}
+function RoutedApp() {
+  const auth = useAuth()
+  const account = useMemo(() => {
+    const id = auth.customer?.id
+    if (!id) return undefined
+    return {
+      id,
+      request: (path: string, body: unknown, method?: string) =>
+        auth.request(path, body, method, id),
+    }
+  }, [auth.customer?.id, auth.request])
   const path = window.location.pathname
   let page: ReactNode
-  if (path === '/') page = <Home />
+  if (auth.status === 'loading')
+    return <p role="status">Checking your session…</p>
+  if (auth.status === 'error')
+    return (
+      <p role="alert">
+        Could not check your session.{' '}
+        <button onClick={() => void auth.refresh().catch(() => {})}>
+          Try again
+        </button>
+      </p>
+    )
+  const protectedPage = [
+    '/account',
+    '/account/security',
+    '/review-bag',
+  ].includes(path)
+  if (protectedPage && !auth.customer)
+    page = (
+      <p>
+        Please{' '}
+        <a href={`/sign-in?returnTo=${encodeURIComponent(path)}`}>sign in</a> to
+        view your account.
+      </p>
+    )
+  else if (
+    path === '/sign-in' ||
+    path === '/create-account' ||
+    path === '/verify-email' ||
+    path === '/forgot-password' ||
+    path === '/resend-verification' ||
+    path === '/reset-password'
+  )
+    page = (
+      <AuthPage
+        mode={
+          path.slice(1) as
+            | 'sign-in'
+            | 'create-account'
+            | 'verify-email'
+            | 'forgot-password'
+            | 'resend-verification'
+            | 'reset-password'
+        }
+      />
+    )
+  else if (path === '/account') page = <AccountPage />
+  else if (path === '/account/security') page = <AccountPage security />
+  else if (path === '/review-bag') page = <ReviewBag />
+  else if (path === '/') page = <Home />
   else if (path === '/wishlist') page = <WishlistPage />
   else if (path === '/cart') page = <CartPage />
   else if (path === '/shop') page = <Collection />
@@ -33,7 +101,7 @@ export function App() {
     page = <ProductPage slug={decodeURIComponent(path.split('/')[2]!)} />
   else page = <NotFound />
   return (
-    <ShoppingProvider>
+    <ShoppingProvider key={account?.id ?? 'guest'} account={account}>
       <Layout>{page}</Layout>
     </ShoppingProvider>
   )
