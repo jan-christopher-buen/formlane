@@ -249,3 +249,247 @@ it('clears private account content when another tab ends the session', async () 
   ).not.toBeInTheDocument()
   expect(localStorage.getItem('formlane.wishlist.v1')).toBeNull()
 })
+it('lets a different customer combine device items without overwriting a prior account attempt', async () => {
+  window.history.replaceState({}, '', '/review-bag')
+  const old = JSON.stringify({
+    customerId: 'previous-customer',
+    snapshot: JSON.stringify({ wishlist: ['old-item'], cart: [] }),
+    key: 'previous-idempotency-key-12345',
+  })
+  localStorage.setItem('formlane.shopping-import.v1', old)
+  const guest = { wishlist: ['shirt'], cart: [] }
+  localStorage.setItem(
+    'formlane.wishlist.v1',
+    JSON.stringify({ version: 1, data: guest.wishlist }),
+  )
+  let received: unknown
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/api/auth/session')
+        return { ok: true, json: async () => ({ customer }) }
+      if (url === '/api/auth/shopping')
+        return {
+          ok: true,
+          json: async () => ({ wishlist: [], cart: [], version: 0 }),
+        }
+      if (url === '/api/auth/csrf')
+        return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+      if (url === '/api/auth/shopping/preview')
+        return {
+          ok: true,
+          json: async () => ({
+            version: 0,
+            account: { wishlist: [], cart: [] },
+            guest,
+            combined: { ...guest, conflicts: [] },
+            quote: { data: [], subtotal: 0 },
+          }),
+        }
+      if (url === '/api/auth/shopping/combine') {
+        received = JSON.parse(String(options?.body))
+        return { ok: true, json: async () => ({ message: 'ok' }) }
+      }
+      throw new Error('Unexpected request')
+    }),
+  )
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Combine bags' }))
+  expect(
+    await screen.findByText(/device items were combined/i),
+  ).toBeInTheDocument()
+  expect(received).toMatchObject({ guest })
+  expect(localStorage.getItem('formlane.shopping-import.v1')).toBe(old)
+  expect(localStorage.getItem('formlane.wishlist.v1')).toBeNull()
+})
+it('reviews and retries an earlier attempt without deleting newer device items', async () => {
+  window.history.replaceState({}, '', '/review-bag')
+  const original = { wishlist: ['shirt'], cart: [] }
+  const newer = { wishlist: ['bag'], cart: [] }
+  localStorage.setItem(
+    'formlane.shopping-import.v1',
+    JSON.stringify({
+      customerId: customer.id,
+      snapshot: JSON.stringify(original),
+      key: 'prior-idempotency-key-123456',
+    }),
+  )
+  localStorage.setItem(
+    'formlane.wishlist.v1',
+    JSON.stringify({ version: 1, data: newer.wishlist }),
+  )
+  let sent: { key: string; guest: typeof original } | undefined
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/api/auth/session')
+        return { ok: true, json: async () => ({ customer }) }
+      if (url === '/api/auth/shopping')
+        return {
+          ok: true,
+          json: async () => ({ wishlist: [], cart: [], version: 2 }),
+        }
+      if (url === '/api/auth/csrf')
+        return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+      if (url === '/api/auth/shopping/preview') {
+        const guest = JSON.parse(String(options?.body))
+        return {
+          ok: true,
+          json: async () => ({
+            version: 2,
+            account: { wishlist: [], cart: [] },
+            guest,
+            combined: { ...guest, conflicts: [] },
+            quote: { data: [], subtotal: 0 },
+          }),
+        }
+      }
+      if (url === '/api/auth/shopping/combine') {
+        sent = JSON.parse(String(options?.body))
+        return { ok: true, json: async () => ({ message: 'ok' }) }
+      }
+      throw new Error('Unexpected request')
+    }),
+  )
+  render(<App />)
+  fireEvent.click(
+    await screen.findByRole('button', {
+      name: 'Review earlier import attempt',
+    }),
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Combine bags' }))
+  expect(
+    await screen.findByText(/Newer device changes are preserved/),
+  ).toBeInTheDocument()
+  expect(sent).toMatchObject({
+    key: 'prior-idempotency-key-123456',
+    guest: original,
+  })
+  expect(localStorage.getItem('formlane.wishlist.v1')).toContain('bag')
+  expect(localStorage.getItem('formlane.shopping-import.v1')).toBeNull()
+})
+it('does not clear device items when an import completes after account switching', async () => {
+  window.history.replaceState({}, '', '/review-bag')
+  const guest = { wishlist: ['shirt'], cart: [] }
+  localStorage.setItem(
+    'formlane.wishlist.v1',
+    JSON.stringify({ version: 1, data: guest.wishlist }),
+  )
+  let activeCustomer: typeof customer | null = customer
+  let finish!: () => void
+  const held = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === '/api/auth/session')
+        return { ok: true, json: async () => ({ customer: activeCustomer }) }
+      if (url === '/api/auth/shopping')
+        return {
+          ok: true,
+          json: async () => ({ wishlist: [], cart: [], version: 0 }),
+        }
+      if (url === '/api/auth/csrf')
+        return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+      if (url === '/api/auth/shopping/preview')
+        return {
+          ok: true,
+          json: async () => ({
+            version: 0,
+            account: { wishlist: [], cart: [] },
+            guest,
+            combined: { ...guest, conflicts: [] },
+            quote: { data: [], subtotal: 0 },
+          }),
+        }
+      if (url === '/api/auth/shopping/combine') {
+        await held
+        return { ok: true, json: async () => ({ message: 'ok' }) }
+      }
+      throw new Error('Unexpected request')
+    }),
+  )
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Combine bags' }))
+  await screen.findByRole('button', { name: 'Combining…' })
+  activeCustomer = null
+  fireEvent(
+    window,
+    new StorageEvent('storage', {
+      key: 'formlane.auth.changed',
+      newValue: 'switch',
+    }),
+  )
+  await screen.findByRole('link', { name: 'sign in' })
+  finish()
+  await waitFor(() =>
+    expect(
+      localStorage.getItem('formlane.shopping-import.v2.customer-one'),
+    ).not.toBeNull(),
+  )
+  expect(localStorage.getItem('formlane.wishlist.v1')).toContain('shirt')
+})
+it('refreshes a stale preview and keeps the same retry key before reconfirming', async () => {
+  window.history.replaceState({}, '', '/review-bag')
+  const guest = { wishlist: ['shirt'], cart: [] }
+  localStorage.setItem(
+    'formlane.wishlist.v1',
+    JSON.stringify({ version: 1, data: guest.wishlist }),
+  )
+  const keys: string[] = []
+  let previewVersion = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, options?: RequestInit) => {
+      if (url === '/api/auth/session')
+        return { ok: true, json: async () => ({ customer }) }
+      if (url === '/api/auth/shopping')
+        return {
+          ok: true,
+          json: async () => ({ wishlist: [], cart: [], version: 0 }),
+        }
+      if (url === '/api/auth/csrf')
+        return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+      if (url === '/api/auth/shopping/preview')
+        return {
+          ok: true,
+          json: async () => ({
+            version: previewVersion++,
+            account: { wishlist: [], cart: [] },
+            guest,
+            combined: { ...guest, conflicts: [] },
+            quote: { data: [], subtotal: 0 },
+          }),
+        }
+      if (url === '/api/auth/shopping/combine') {
+        const body = JSON.parse(String(options?.body))
+        keys.push(body.key)
+        return body.version === 0
+          ? {
+              ok: false,
+              json: async () => ({
+                error: 'Your account bag changed. Review it again.',
+              }),
+            }
+          : { ok: true, json: async () => ({ message: 'ok' }) }
+      }
+      throw new Error('Unexpected request')
+    }),
+  )
+  render(<App />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Combine bags' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Review it again')
+  expect(localStorage.getItem('formlane.wishlist.v1')).not.toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh review' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
+  )
+  await waitFor(() => expect(previewVersion).toBe(2))
+  fireEvent.click(screen.getByRole('button', { name: 'Combine bags' }))
+  expect(
+    await screen.findByText(/device items were combined/i),
+  ).toBeInTheDocument()
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toBe(keys[1])
+})

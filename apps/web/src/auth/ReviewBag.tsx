@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { price } from '../api'
 import { useAuth } from './AuthProvider'
@@ -47,13 +47,34 @@ const previewSchema = z.object({
   }),
   quote: quote.nullable(),
 })
-const keyName = 'formlane.shopping-import.v1'
+const legacyKey = 'formlane.shopping-import.v1'
+const accountKey = (id: string) => `formlane.shopping-import.v2.${id}`
 const recordSchema = z.object({
   customerId: z.string(),
   snapshot: z.string(),
   key: z.string(),
   completed: z.boolean().optional(),
 })
+function readAttempt(customerId: string) {
+  const key = accountKey(customerId)
+  const raw = localStorage.getItem(key)
+  if (raw) {
+    const record = recordSchema.parse(JSON.parse(raw))
+    if (record.customerId !== customerId)
+      throw new Error('The saved import belongs to another account.')
+    return { storageKey: key, record }
+  }
+  const old = localStorage.getItem(legacyKey)
+  if (!old) return null
+  try {
+    const parsed = recordSchema.safeParse(JSON.parse(old))
+    return parsed.success && parsed.data.customerId === customerId
+      ? { storageKey: legacyKey, record: parsed.data }
+      : null
+  } catch {
+    return null
+  }
+}
 function snapshot(): Guest {
   return {
     wishlist: loadStored(WISHLIST_KEY, wishlistSchema, []),
@@ -78,7 +99,15 @@ async function quoteLines(cart: Guest['cart']) {
 }
 export function ReviewBag() {
   const { customer, request } = useAuth()
-  const [guest] = useState(snapshot)
+  const [guest, setGuest] = useState(snapshot)
+  const mounted = useRef(false)
+  const inFlight = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const [data, setData] = useState<z.infer<typeof previewSchema> | null>(null)
   const [deviceQuote, setDeviceQuote] = useState<z.infer<typeof quote> | null>(
     null,
@@ -90,36 +119,25 @@ export function ReviewBag() {
   const [error, setError] = useState('')
   const [result, setResult] = useState('')
   const [blocked, setBlocked] = useState(false)
+  const [previous, setPrevious] = useState<Guest | null>(null)
   const load = useCallback(
     async (current: Guest) => {
       if (!customer) return
       setError('')
+      setData(null)
       try {
-        const raw = localStorage.getItem(keyName)
-        if (raw) {
-          const parsed = recordSchema.safeParse(JSON.parse(raw))
-          if (
-            parsed.success &&
-            parsed.data.customerId === customer.id &&
-            parsed.data.snapshot !== encode(current)
-          ) {
-            setBlocked(true)
-            setError(
-              'Device items changed during an earlier review. Your device items are preserved. Sign out and review them before starting a new import.',
-            )
-            return
-          }
+        const attempt = readAttempt(customer.id)
+        if (attempt && attempt.record.snapshot !== encode(current)) {
+          const prior = guestSchema.parse(JSON.parse(attempt.record.snapshot))
+          setPrevious(prior)
+          setBlocked(true)
+          setError(
+            'Device items changed after an earlier import attempt. You can review that attempt before starting another. Current device items will be kept.',
+          )
+          return
         }
-        if (raw) {
-          const parsed = recordSchema.safeParse(JSON.parse(raw))
-          if (parsed.success && parsed.data.customerId !== customer.id) {
-            setBlocked(true)
-            setError(
-              'A previous account has an unresolved import on this device. Review the device items before starting a new import.',
-            )
-            return
-          }
-        }
+        setPrevious(null)
+        setBlocked(false)
         const p = previewSchema.parse(
           await request('/shopping/preview', current, 'POST', customer.id),
         )
@@ -144,56 +162,53 @@ export function ReviewBag() {
     void load(guest)
   }, [load, guest])
   async function combine() {
-    if (!customer || !data || busy) return
+    if (!customer || !data || inFlight.current) return
+    inFlight.current = true
     setBusy(true)
     setError('')
     try {
       const serialized = encode(guest)
-      let key = ''
-      const stored = localStorage.getItem(keyName)
-      if (stored) {
-        const prior = recordSchema.parse(JSON.parse(stored))
-        if (prior.customerId === customer.id && prior.snapshot === serialized)
-          key = prior.key
-        else
-          throw new Error('Device items changed. Review them before combining.')
-      }
-      if (!key) {
-        key = crypto.randomUUID()
+      const attempt = readAttempt(customer.id)
+      if (attempt && attempt.record.snapshot !== serialized)
+        throw new Error('Device items changed. Review them before combining.')
+      const key = attempt?.record.key || crypto.randomUUID()
+      const storageKey = attempt?.storageKey || accountKey(customer.id)
+      if (!attempt)
         localStorage.setItem(
-          keyName,
+          storageKey,
           JSON.stringify({
             customerId: customer.id,
             snapshot: serialized,
             key,
           }),
         )
-      }
       await request(
         '/shopping/combine',
         { guest, version: data.version, key },
         'POST',
         customer.id,
       )
+      if (!mounted.current) return
       const latest = snapshot()
+      const currentAttempt = readAttempt(customer.id)
+      if (
+        !currentAttempt ||
+        currentAttempt.storageKey !== storageKey ||
+        currentAttempt.record.key !== key
+      )
+        throw new Error(
+          'The import record changed. Device items have been preserved.',
+        )
       if (encode(latest) === serialized) {
         localStorage.removeItem(CART_KEY)
         localStorage.removeItem(WISHLIST_KEY)
-        localStorage.removeItem(keyName)
+        localStorage.removeItem(storageKey)
         setResult('Your device items were combined with your account.')
       } else {
-        localStorage.setItem(
-          keyName,
-          JSON.stringify({
-            customerId: customer.id,
-            snapshot: serialized,
-            key,
-            completed: true,
-          }),
-        )
+        localStorage.removeItem(storageKey)
         setBlocked(true)
         setResult(
-          'Your account was updated. Newer device changes are preserved; sign out and review your device list before another import.',
+          'Your account was updated. Newer device changes are preserved. Review them carefully before another import, as they may include items already combined.',
         )
       }
       try {
@@ -211,7 +226,8 @@ export function ReviewBag() {
           : 'Could not combine your items. Please try again.',
       )
     } finally {
-      setBusy(false)
+      inFlight.current = false
+      if (mounted.current) setBusy(false)
     }
   }
   return (
@@ -221,13 +237,33 @@ export function ReviewBag() {
         You have items on this device and in your account.
       </p>
       {error && <p role="alert">{error}</p>}
+      {error && !blocked && (
+        <button type="button" onClick={() => void load(guest)}>
+          Refresh review
+        </button>
+      )}
+      {previous && blocked && !result && (
+        <button
+          type="button"
+          onClick={() => {
+            setGuest(previous)
+            setPrevious(null)
+          }}
+        >
+          Review earlier import attempt
+        </button>
+      )}
       {result ? (
         <p role="status">
           {result} <a href="/cart">View shopping bag</a>
         </p>
       ) : !data ? (
         <p role="status">
-          {blocked ? 'Review required.' : 'Loading your shopping review…'}
+          {blocked
+            ? 'Review required.'
+            : error
+              ? 'Review unavailable.'
+              : 'Loading your shopping review…'}
         </p>
       ) : (
         <div className={styles.layout}>
