@@ -18,3 +18,10 @@ Seed image paths correspond to the storefront’s bundled product photography; t
 `sort` is `newest` (default), `price_asc`, `price_desc`, or `name_asc`; a stable ID breaks ties. `page` defaults to 1 and is limited to 100000; `limit` defaults to 12 and is limited to 48. A valid search with no matches returns an empty array and zero total pages. Unknown parameters, repeated scalar values, invalid values and invalid slugs return HTTP 400 with `{ "error": "Invalid input" }`.
 
 Example: `GET /api/products?category=women&color=ink&inStock=true&sort=price_asc&page=1&limit=12`. Unexpected server errors return generic JSON and do not expose database details.
+
+## Guest shopping endpoints
+
+- `POST /api/cart/validate` accepts `{ "lines": [{ "variantId": "…", "quantity": 1 }] }`, with at most 50 unique variant IDs and quantities from 1 to 20. It returns ordered line statuses (`available`, `insufficient`, or `unavailable`), public product and variant details where visible, integer-centavo line totals and subtotal, and `currency: "PHP"`. Unavailable items reveal no internal status. Prices and stock are checked against the current database; validation does not reserve or change inventory.
+- `POST /api/wishlist/products` accepts `{ "slugs": ["cotton-shirt"] }` with at most 100 unique slugs and returns a `data` array of visible catalog products. Missing or hidden products are omitted.
+
+Both endpoints reject invalid shapes, unknown properties, and duplicate identifiers with HTTP 400.

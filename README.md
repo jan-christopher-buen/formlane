@@ -1,10 +1,10 @@
 # Formlane
 
-Formlane is a fashion e-commerce application in development, designed as a portfolio project to demonstrate a maintainable full-stack architecture. The application pairs a responsive fashion storefront with a read-only product catalog API and relational database.
+Formlane is a fashion e-commerce application in development, designed as a portfolio project to demonstrate a maintainable full-stack architecture. The application pairs a responsive fashion storefront with a catalog API and relational database.
 
 ## Current status
 
-The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Wishlist, shopping bag, accounts, checkout, orders, and administration are planned.
+The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Guest wishlist and shopping bag are available; accounts, checkout, orders, and administration are planned.
 
 ## Stack
 
@@ -76,6 +76,12 @@ Run from the repository root:
 - `npm run test:integration` runs the database connectivity test using `TEST_DATABASE_URL`; see the setup instructions above.
 
 Optimized catalog and editorial photography is included. Some catalog colors do not have separate photography. See the [catalog API](docs/catalog-api.md), [requirements](docs/requirements.md) and [architecture](docs/architecture.md) for scope and design decisions.
+
+## Guest shopping
+
+Save products to a guest wishlist and add available color and size variants to the shopping bag. Shopping data is kept in versioned browser storage and is not linked to an account. Clearing browser data removes it; if storage is unavailable, the storefront displays a warning. Wishlist and bag updates synchronize between tabs.
+
+The bag supports up to 50 distinct variant lines and 20 units per line; the wishlist supports up to 100 products. The API validates the current product price and available quantity without disclosing stock counts or modifying inventory. Availability is a snapshot, not a reservation: a later checkout may require another check. Checkout, shipping charges, payment, and account synchronization are not yet available.
 
 ## Image optimization
 

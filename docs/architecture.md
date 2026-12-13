@@ -41,3 +41,9 @@ erDiagram
 Variant stock is stored separately and is never exposed as an exact quantity in public catalog responses. Product prices are positive integer PHP centavos. Database checks enforce valid prices, non-negative inventory and hexadecimal colors.
 
 The PostgreSQL driver has emitted a concurrent-query deprecation warning in integration runs. The installed path is `@prisma/adapter-pg@7.10.1` → `pg@8.23.1`; the emitting call site has not yet been confirmed with a trace. This warning could become an error with a future pg major release. Reproduce with `NODE_OPTIONS=--trace-deprecation npm run test:integration` against the isolated test database, identify the caller, and reassess Prisma and pg compatibility before upgrading pg. Do not suppress the warning.
+
+## Guest shopping
+
+Guest wishlist product slugs and cart variant identifiers with quantities are stored separately in versioned browser storage. Cross-tab storage events synchronize changes; account synchronization is a future server-side concern. The cart is revalidated after state changes and page restoration with cancellation of obsolete requests. Only server responses supply prices and availability. Storage is not an authoritative source of product data.
+
+`POST /api/cart/validate` accepts at most 50 distinct `{ variantId, quantity }` lines, with quantities from 1 to 20. It performs a read-only batched lookup, applies catalog visibility rules, and returns current prices and availability without exact stock counts. A maximum unit price of 2,147,483,647 centavos, combined with these bounds, keeps line totals and subtotal within JavaScript's safe integer range. Missing and unavailable variants remain removable. Validation is a snapshot and does not reserve stock or guarantee checkout availability. `POST /api/wishlist/products` hydrates at most 100 distinct product slugs in one query. No guest cart, wishlist, or validation result is written to PostgreSQL.
