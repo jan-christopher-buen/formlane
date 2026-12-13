@@ -222,10 +222,12 @@ describe('customer authentication', () => {
     expect(preview.body.combined.cart).toEqual([{ variantId, quantity: 2 }])
     const key = 'test-idempotency-key-1234567890'
     const payload = { guest, version: preview.body.version, key }
-    const first = await post('/api/auth/shopping/combine').send(payload)
+    const [first, repeat] = await Promise.all([
+      post('/api/auth/shopping/combine').send(payload),
+      post('/api/auth/shopping/combine').send(payload),
+    ])
     expect(first.status).toBe(200)
     expect(first.body.cart).toEqual([{ variantId, quantity: 2 }])
-    const repeat = await post('/api/auth/shopping/combine').send(payload)
     expect(repeat.status).toBe(200)
     expect(repeat.body.cart).toEqual([{ variantId, quantity: 2 }])
     expect(
@@ -285,6 +287,44 @@ describe('customer authentication', () => {
         })
       ).status,
     ).toBe(400)
+    expect((await agent.get('/api/auth/shopping')).body.cart).toEqual([
+      { variantId, quantity: 2 },
+    ])
+  })
+  it('rejects unavailable and over-capacity imports without altering account items', async () => {
+    const variantId = fixture + 'variant'
+    const over = { wishlist: [], cart: [{ variantId, quantity: 19 }] }
+    const preview = await post('/api/auth/shopping/preview').send(over)
+    expect(preview.status).toBe(200)
+    expect(preview.body.combined.conflicts).toContain(
+      'A combined variant exceeds 20 units. Adjust the bags before combining.',
+    )
+    expect(
+      (
+        await post('/api/auth/shopping/combine').send({
+          guest: over,
+          version: preview.body.version,
+          key: 'capacity-test-key-1234567890',
+        })
+      ).status,
+    ).toBe(409)
+    const missing = {
+      wishlist: [],
+      cart: [{ variantId: 'missing-variant', quantity: 1 }],
+    }
+    const unavailable = await post('/api/auth/shopping/preview').send(missing)
+    expect(unavailable.body.combined.conflicts).toContain(
+      'Some device items are no longer available. Remove them from the device list before combining.',
+    )
+    expect(
+      (
+        await post('/api/auth/shopping/combine').send({
+          guest: missing,
+          version: unavailable.body.version,
+          key: 'missing-test-key-1234567890',
+        })
+      ).status,
+    ).toBe(409)
     expect((await agent.get('/api/auth/shopping')).body.cart).toEqual([
       { variantId, quantity: 2 },
     ])
