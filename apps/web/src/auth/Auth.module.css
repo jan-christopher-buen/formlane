@@ -13,10 +13,10 @@
 }
 .content {
   width: min(100%, 680px);
-  padding: 64px clamp(28px, 6vw, 92px);
+  padding: clamp(36px, 5vh, 64px) clamp(28px, 5vw, 70px);
 }
 .content h1 {
-  font-size: clamp(3rem, 6vw, 6rem);
+  font-size: clamp(2.5rem, 4.2vw, 4.2rem);
   line-height: 0.95;
   letter-spacing: -0.06em;
   margin: 0 0 22px;
@@ -58,7 +58,12 @@
   min-width: 68px;
   border: 0;
   background: transparent;
-  text-decoration: underline;
+  display: grid;
+  place-items: center;
+}
+.password button svg {
+  width: 24px;
+  height: 24px;
 }
 .primary,
 .secondary {
