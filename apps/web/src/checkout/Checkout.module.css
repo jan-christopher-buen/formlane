@@ -44,6 +44,10 @@
   font-size: 1.5rem;
   margin: 1.5rem 0 0.75rem;
 }
+.main h1,
+.main h2 {
+  overflow-wrap: anywhere;
+}
 .fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -230,5 +234,48 @@
   }
   .actions {
     flex-wrap: wrap;
+  }
+}
+.orderCard {
+  border-top: 1px solid #bbb;
+  padding: 1.5rem 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+.orderCard h2 {
+  font-size: 1.3rem;
+  overflow-wrap: anywhere;
+}
+.previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+.previews img {
+  width: 100px;
+  height: 100px;
+  object-fit: cover;
+}
+.orderPages {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 2rem 0;
+}
+.main p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .orderCard {
+    flex-direction: column;
+  }
+  .previews {
+    justify-content: flex-start;
+  }
+  .previews img {
+    width: 72px;
+    height: 72px;
   }
 }

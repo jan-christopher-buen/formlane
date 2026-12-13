@@ -82,8 +82,8 @@ export function Confirmation({ reference }: { reference: string }) {
                   {order.postalCode}
                 </p>
               </div>
-              <a className={styles.button} href="/account">
-                View account
+              <a className={styles.button} href="/account/orders">
+                View my orders
               </a>{' '}
               <a href="/shop">Continue shopping</a>
             </section>

@@ -95,6 +95,8 @@ function mockApi(
     }
     if (url === '/api/auth/checkout/recovery')
       return { ok: true, json: async () => ({ status: 'missing' }) }
+    if (url === '/api/auth/checkout/abandon')
+      return { ok: true, json: async () => ({ status: 'abandoned' }) }
     if (url.startsWith('/api/auth/orders/'))
       return {
         ok: true,
@@ -317,4 +319,126 @@ it('requires a new review after a confirmed checkout conflict', async () => {
   expect(
     await screen.findByRole('button', { name: 'Review order' }),
   ).toBeInTheDocument()
+})
+it('releases an unresolved attempt only after confirmed server abandonment', async () => {
+  window.history.replaceState({}, '', '/checkout')
+  localStorage.setItem(
+    'formlane.checkout.pending.v1.customer-checkout',
+    'order-key-123456789012345',
+  )
+  const calls = mockApi()
+  render(<App />)
+  await screen.findByRole('alert')
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Cancel earlier attempt' }),
+  )
+  expect(
+    await screen.findByRole('heading', { name: 'Checkout' }),
+  ).toBeInTheDocument()
+  expect(
+    localStorage.getItem('formlane.checkout.pending.v1.customer-checkout'),
+  ).toBeNull()
+  const call = calls.mock.calls.find(
+    ([url]) => url === '/api/auth/checkout/abandon',
+  )!
+  expect(JSON.parse(String(call[1]?.body))).toEqual({
+    key: 'order-key-123456789012345',
+  })
+})
+it('ignores a delayed quotation after account switching', async () => {
+  window.history.replaceState({}, '', '/checkout')
+  let signedIn: typeof customer | null = customer
+  let finish!: () => void
+  let requested = false
+  const held = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === '/api/auth/session')
+        return { ok: true, json: async () => ({ customer: signedIn }) }
+      if (url === '/api/auth/csrf')
+        return { ok: true, json: async () => ({ csrfToken: 'csrf' }) }
+      if (url === '/api/auth/shopping')
+        return {
+          ok: true,
+          json: async () => ({ wishlist: [], cart: [], version: 0 }),
+        }
+      if (url === '/api/auth/checkout/preview') {
+        requested = true
+        await held
+        return {
+          ok: true,
+          json: async () => ({
+            version: 1,
+            quoteHash: 'a'.repeat(64),
+            items: [item],
+            subtotal: 228000,
+            shipping: 0,
+            discountAmount: 0,
+            total: 228000,
+            discountCode: null,
+            currency: 'PHP',
+          }),
+        }
+      }
+      throw new Error('Unexpected request')
+    }),
+  )
+  render(<App />)
+  await waitFor(() => expect(requested).toBe(true))
+  signedIn = null
+  fireEvent(
+    window,
+    new StorageEvent('storage', {
+      key: 'formlane.auth.changed',
+      newValue: 'switch',
+    }),
+  )
+  await screen.findByRole('link', { name: 'sign in' })
+  finish()
+  await waitFor(() =>
+    expect(screen.queryByText('Cotton Shirt')).not.toBeInTheDocument(),
+  )
+})
+it('ignores an older discount quotation after a newer removal completes', async () => {
+  window.history.replaceState({}, '', '/checkout')
+  const calls = mockApi()
+  const original = calls.getMockImplementation()!
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  calls.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (
+      url === '/api/auth/checkout/preview' &&
+      JSON.parse(String(init?.body)).discountCode === 'LATE'
+    )
+      await held
+    return original(url, init)
+  })
+  render(<App />)
+  await screen.findByRole('button', { name: 'Review order' })
+  fireEvent.change(screen.getByLabelText('Discount code'), {
+    target: { value: 'WELCOME10' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  await screen.findByRole('button', { name: 'Remove discount' })
+  fireEvent.change(screen.getByLabelText('Discount code'), {
+    target: { value: 'LATE' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  expect(screen.getByRole('button', { name: 'Review order' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Remove discount' }))
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('button', { name: 'Remove discount' }),
+    ).not.toBeInTheDocument(),
+  )
+  release()
+  await waitFor(() =>
+    expect(screen.getByLabelText('Discount code')).toHaveValue(''),
+  )
+  expect(screen.queryByText('LATE')).not.toBeInTheDocument()
 })

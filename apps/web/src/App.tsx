@@ -13,6 +13,7 @@ import { CartDrawer, CartPage } from './shopping/CartViews'
 import { WishlistPage } from './shopping/WishlistPage'
 import { CheckoutPage } from './checkout/CheckoutPage'
 import { Confirmation } from './checkout/Confirmation'
+import { Orders } from './checkout/Orders'
 
 function Layout({ children }: { children: ReactNode }) {
   return (
@@ -60,6 +61,8 @@ function RoutedApp() {
     )
   const protectedPage =
     ['/account', '/account/security', '/review-bag'].includes(path) ||
+    path === '/account/orders' ||
+    /^\/account\/orders\/FL-[A-F0-9]{24}$/.test(path) ||
     path === '/checkout' ||
     /^\/checkout\/confirmation\/FL-[A-F0-9]{24}$/.test(path)
   if (protectedPage && !auth.customer)
@@ -94,6 +97,9 @@ function RoutedApp() {
   else if (path === '/checkout') page = <CheckoutPage />
   else if (/^\/checkout\/confirmation\/FL-[A-F0-9]{24}$/.test(path))
     page = <Confirmation reference={path.split('/')[3]!} />
+  else if (path === '/account/orders') page = <Orders />
+  else if (/^\/account\/orders\/FL-[A-F0-9]{24}$/.test(path))
+    page = <Orders reference={path.split('/')[3]!} />
   else if (path === '/account') page = <AccountPage />
   else if (path === '/account/security') page = <AccountPage security />
   else if (path === '/review-bag') page = <ReviewBag />

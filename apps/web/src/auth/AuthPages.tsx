@@ -415,6 +415,9 @@ export function AccountPage({ security = false }: { security?: boolean }) {
             </button>
           </form>
           <nav>
+            <a className={styles.link} href="/account/orders">
+              My orders
+            </a>
             <a className={styles.link} href="/account/security">
               Change password
             </a>

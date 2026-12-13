@@ -26,6 +26,13 @@ const recoverySchema = z.discriminatedUnion('status', [
     reference: z.string().regex(/^FL-[A-F0-9]{24}$/),
   }),
 ])
+const abandonmentSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('abandoned') }),
+  z.object({
+    status: z.literal('completed'),
+    reference: z.string().regex(/^FL-[A-F0-9]{24}$/),
+  }),
+])
 const keyFor = (id: string) => `formlane.checkout.pending.v1.${id}`
 const fields: {
   key: keyof Address
@@ -139,7 +146,8 @@ export function CheckoutPage() {
         )
         if (!mounted.current) return
         if (result.status === 'completed') {
-          localStorage.removeItem(keyFor(customer.id))
+          if (localStorage.getItem(keyFor(customer.id)) === key)
+            localStorage.removeItem(keyFor(customer.id))
           window.location.assign(`/checkout/confirmation/${result.reference}`)
         } else
           setError(
@@ -233,7 +241,8 @@ export function CheckoutPage() {
         .object({ reference: z.string().regex(/^FL-[A-F0-9]{24}$/) })
         .parse(await request('/checkout/orders', body, 'POST', customer.id))
       if (!mounted.current) return
-      localStorage.removeItem(keyFor(customer.id))
+      if (localStorage.getItem(keyFor(customer.id)) === body.key)
+        localStorage.removeItem(keyFor(customer.id))
       try {
         localStorage.setItem(
           'formlane.account-shopping.changed',
@@ -250,6 +259,12 @@ export function CheckoutPage() {
         e.status === 409 &&
         e.message !== 'This submission key belongs to another order request.'
       ) {
+        if (
+          localStorage.getItem(keyFor(customer.id)) !== lastRequest.current?.key
+        ) {
+          setError('The saved order attempt changed. Reload checkout.')
+          return
+        }
         localStorage.removeItem(keyFor(customer.id))
         lastRequest.current = null
         setPending(null)
@@ -262,6 +277,46 @@ export function CheckoutPage() {
           e instanceof Error
             ? `${e.message} Check the earlier order before trying again.`
             : 'Order status is unknown. Check the earlier order before trying again.',
+        )
+    } finally {
+      inFlight.current = false
+      if (mounted.current) setBusy(false)
+    }
+  }
+  async function abandon() {
+    if (!customer || !pending || inFlight.current) return
+    inFlight.current = true
+    setBusy(true)
+    setError('')
+    try {
+      const result = abandonmentSchema.parse(
+        await request(
+          '/checkout/abandon',
+          { key: pending },
+          'POST',
+          customer.id,
+        ),
+      )
+      if (!mounted.current) return
+      if (result.status === 'completed') {
+        if (localStorage.getItem(keyFor(customer.id)) === pending)
+          localStorage.removeItem(keyFor(customer.id))
+        window.location.assign(`/checkout/confirmation/${result.reference}`)
+        return
+      }
+      if (localStorage.getItem(keyFor(customer.id)) !== pending)
+        throw new Error('The saved order attempt changed. Reload checkout.')
+      localStorage.removeItem(keyFor(customer.id))
+      lastRequest.current = null
+      setPending(null)
+      setStep('delivery')
+      await refresh(null)
+    } catch (e) {
+      if (mounted.current)
+        setError(
+          e instanceof Error
+            ? e.message
+            : 'Could not cancel the earlier attempt. Try again.',
         )
     } finally {
       inFlight.current = false
@@ -294,6 +349,9 @@ export function CheckoutPage() {
             </p>
             <button disabled={busy} onClick={() => void checkRecovery(pending)}>
               Check earlier order
+            </button>
+            <button disabled={busy} onClick={() => void abandon()}>
+              Cancel earlier attempt
             </button>
             {lastRequest.current && (
               <button disabled={busy} onClick={() => void submit()}>
@@ -351,12 +409,16 @@ export function CheckoutPage() {
                                   : undefined
                               }
                               value={address[field.key]}
-                              onChange={(e) =>
+                              onChange={(e) => {
                                 setAddress((old) => ({
                                   ...old,
                                   [field.key]: e.target.value,
                                 }))
-                              }
+                                setErrors((old) => ({
+                                  ...old,
+                                  [field.key]: undefined,
+                                }))
+                              }}
                               aria-invalid={!!errors[field.key]}
                               aria-describedby={
                                 errors[field.key]
@@ -392,7 +454,9 @@ export function CheckoutPage() {
                       ))}
                     </div>
                     <div className={styles.actions}>
-                      <button className={styles.button}>Review order</button>
+                      <button className={styles.button} disabled={loading}>
+                        Review order
+                      </button>
                       <a href="/cart">Back to bag</a>
                     </div>
                   </form>
