@@ -231,6 +231,26 @@ describe('customer authentication', () => {
     expect(repeat.status).toBe(200)
     expect(repeat.body.cart).toEqual([{ variantId, quantity: 2 }])
     expect(
+      (await post('/api/auth/shopping/import-status').send({ guest, key })).body
+        .status,
+    ).toBe('completed')
+    expect(
+      (
+        await post('/api/auth/shopping/import-status').send({
+          guest: { wishlist: [], cart: [] },
+          key,
+        })
+      ).body.status,
+    ).toBe('conflict')
+    expect(
+      (
+        await post('/api/auth/shopping/import-status').send({
+          guest,
+          key: 'short',
+        })
+      ).status,
+    ).toBe(400)
+    expect(
       (
         await post('/api/auth/shopping/combine').send({
           guest,
@@ -276,6 +296,10 @@ describe('customer authentication', () => {
       ).status,
     ).toBe(200)
     const isolated = await other.get('/api/auth/shopping')
+    expect(
+      (await otherPost('/api/auth/shopping/import-status').send({ guest, key }))
+        .body.status,
+    ).toBe('missing')
     expect(isolated.body.cart).toEqual([])
     expect(isolated.body.wishlist).toEqual([])
     expect(

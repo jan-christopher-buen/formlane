@@ -104,6 +104,7 @@ export function ReviewBag() {
   const mounted = useRef(false)
   const inFlight = useRef(false)
   const storageRevision = useRef(0)
+  const loadRevision = useRef(0)
   useEffect(() => {
     mounted.current = true
     const changed = (event: StorageEvent) => {
@@ -117,6 +118,7 @@ export function ReviewBag() {
     window.addEventListener('storage', changed)
     return () => {
       mounted.current = false
+      loadRevision.current++
       window.removeEventListener('storage', changed)
     }
   }, [])
@@ -131,11 +133,13 @@ export function ReviewBag() {
   const [error, setError] = useState('')
   const [result, setResult] = useState('')
   const [blocked, setBlocked] = useState(false)
+  const [pendingCheck, setPendingCheck] = useState(false)
   const [previous, setPrevious] = useState<Guest | null>(null)
   const [resolution, setResolution] = useState<{
     imported: Guest
     current: Guest
     storageKey: string
+    key: string
   } | null>(null)
   const [choices, setChoices] = useState<Resolution>({})
   const [resolutionQuote, setResolutionQuote] = useState<z.infer<
@@ -158,18 +162,60 @@ export function ReviewBag() {
   const load = useCallback(
     async (current: Guest) => {
       if (!customer) return
+      const revision = ++loadRevision.current
       setError('')
       setData(null)
+      setPendingCheck(false)
       try {
         const attempt = readAttempt(customer.id)
-        if (attempt?.record.completed) {
-          setResolution({
-            imported: guestSchema.parse(JSON.parse(attempt.record.snapshot)),
-            current: snapshot(),
-            storageKey: attempt.storageKey,
-          })
-          setBlocked(true)
-          return
+        if (attempt) {
+          const prior = guestSchema.parse(JSON.parse(attempt.record.snapshot))
+          const status = z
+            .object({ status: z.enum(['completed', 'missing', 'conflict']) })
+            .parse(
+              await request(
+                '/shopping/import-status',
+                { guest: prior, key: attempt.record.key },
+                'POST',
+                customer.id,
+              ),
+            ).status
+          if (!mounted.current || revision !== loadRevision.current) return
+          const latestAttempt = readAttempt(customer.id)
+          if (
+            !latestAttempt ||
+            latestAttempt.storageKey !== attempt.storageKey ||
+            latestAttempt.record.key !== attempt.record.key ||
+            latestAttempt.record.snapshot !== attempt.record.snapshot
+          )
+            throw new Error(
+              'The import record changed. Refresh the review; device items have been preserved.',
+            )
+          if (
+            status === 'conflict' ||
+            (status === 'missing' && attempt.record.completed)
+          ) {
+            setBlocked(true)
+            throw new Error(
+              'The saved import could not be verified. Device items have been preserved; please try again later.',
+            )
+          }
+          if (status === 'completed') {
+            setResolution({
+              imported: prior,
+              current: snapshot(),
+              storageKey: attempt.storageKey,
+              key: attempt.record.key,
+            })
+            setPrevious(null)
+            setChoices({})
+            setBlocked(true)
+            setResult(
+              'Your earlier import was completed. Resolve overlapping device items before another import.',
+            )
+            return
+          }
+          setPendingCheck(true)
         }
         if (attempt && attempt.record.snapshot !== encode(current)) {
           const prior = guestSchema.parse(JSON.parse(attempt.record.snapshot))
@@ -189,10 +235,12 @@ export function ReviewBag() {
           quoteLines(current.cart),
           quoteLines(p.account.cart),
         ])
+        if (!mounted.current || revision !== loadRevision.current) return
         setData(p)
         setDeviceQuote(d)
         setAccountQuote(a)
       } catch (e) {
+        if (!mounted.current || revision !== loadRevision.current) return
         setError(
           e instanceof Error
             ? e.message
@@ -263,7 +311,7 @@ export function ReviewBag() {
             completed: true,
           }),
         )
-        setResolution({ imported: guest, current: latest, storageKey })
+        setResolution({ imported: guest, current: latest, storageKey, key })
         setBlocked(true)
         setResult(
           'Your account was updated. Resolve overlapping device items before another import.',
@@ -295,9 +343,14 @@ export function ReviewBag() {
         You have items on this device and in your account.
       </p>
       {error && <p role="alert">{error}</p>}
-      {error && !blocked && (
+      {error && (!blocked || !previous) && (
         <button type="button" onClick={() => void load(guest)}>
           Refresh review
+        </button>
+      )}
+      {pendingCheck && data && (
+        <button type="button" onClick={() => void load(guest)}>
+          Check earlier import again
         </button>
       )}
       {previous && blocked && !result && (
@@ -324,7 +377,12 @@ export function ReviewBag() {
           {overlapKeys(resolution.imported, resolution.current).map((item) => (
             <label key={item}>
               {item.startsWith('cart:')
-                ? `${resolutionQuote?.data.find((line) => line.variantId === item.slice(5))?.product?.name || `Bag variant ${item.slice(5)}`}: ${resolution.current.cart.find((line) => line.variantId === item.slice(5))?.quantity} on device, ${resolution.imported.cart.find((line) => line.variantId === item.slice(5))?.quantity} previously combined`
+                ? `${variantLabel(
+                    resolutionQuote?.data.find(
+                      (line) => line.variantId === item.slice(5),
+                    ),
+                    item.slice(5),
+                  )}: ${resolution.current.cart.find((line) => line.variantId === item.slice(5))?.quantity} on device, ${resolution.imported.cart.find((line) => line.variantId === item.slice(5))?.quantity} previously combined`
                 : `Saved item ${item.slice(9)}`}
               <select
                 value={choices[item] || ''}
@@ -350,6 +408,16 @@ export function ReviewBag() {
                 if (encode(snapshot()) !== encode(resolution.current))
                   throw new Error(
                     'Device items changed again. Reload the review before resolving.',
+                  )
+                const attempt = customer && readAttempt(customer.id)
+                if (
+                  !attempt ||
+                  attempt.storageKey !== resolution.storageKey ||
+                  attempt.record.key !== resolution.key ||
+                  attempt.record.snapshot !== encode(resolution.imported)
+                )
+                  throw new Error(
+                    'The import record changed. Reload the review before resolving.',
                   )
                 const next = resolveImport(
                   resolution.imported,
@@ -439,6 +507,11 @@ export function ReviewBag() {
       )}
     </section>
   )
+}
+function variantLabel(item: z.infer<typeof line> | undefined, id: string) {
+  if (!item?.product?.name) return `Bag variant ${id}`
+  const options = [item.color, item.size].filter(Boolean).join(' / ')
+  return `${item.product.name} — ${options || `variant ${id}`}`
 }
 function Lines({ data }: { data: z.infer<typeof quote> | null }) {
   if (!data) return <p>Loading items…</p>

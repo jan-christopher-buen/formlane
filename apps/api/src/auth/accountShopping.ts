@@ -304,6 +304,37 @@ export function registerAccountShopping(
         variants.length === guest.cart.length,
     }
   }
+  router.post('/shopping/import-status', async (req, res) => {
+    const current = await session(req)
+    if (!current) {
+      res.status(401).json({ error: 'Please sign in.' })
+      return
+    }
+    const input = z
+      .object({
+        guest: guestShoppingSchema,
+        key: z.string().regex(/^[a-zA-Z0-9_-]{20,80}$/),
+      })
+      .strict()
+      .safeParse(req.body)
+    if (!input.success) {
+      res.status(400).json({ error: 'Invalid input' })
+      return
+    }
+    const record = await db.shoppingImport.findUnique({
+      where: {
+        customerId_key: { customerId: current.customerId, key: input.data.key },
+      },
+      select: { snapshotHash: true },
+    })
+    res.json({
+      status: !record
+        ? 'missing'
+        : record.snapshotHash === digest(canonicalGuest(input.data.guest))
+          ? 'completed'
+          : 'conflict',
+    })
+  })
   router.post('/shopping/preview', async (req, res) => {
     const current = await session(req)
     if (!current) {

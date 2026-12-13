@@ -336,6 +336,8 @@ it('reviews and retries an earlier attempt without deleting newer device items',
         }
       if (url === '/api/auth/csrf')
         return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+      if (url === '/api/auth/shopping/import-status')
+        return { ok: true, json: async () => ({ status: 'missing' }) }
       if (url === '/api/auth/shopping/preview') {
         const guest = JSON.parse(String(options?.body))
         return {
@@ -458,6 +460,8 @@ it('refreshes a stale preview and keeps the same retry key before reconfirming',
         }
       if (url === '/api/auth/csrf')
         return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+      if (url === '/api/auth/shopping/import-status')
+        return { ok: true, json: async () => ({ status: 'missing' }) }
       if (url === '/api/auth/shopping/preview')
         return {
           ok: true,
@@ -565,4 +569,250 @@ it('shows account shopping load failure and retries rather than showing an empty
   expect(screen.queryByText(/Your wishlist is empty/)).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(await screen.findByText(/Your wishlist is empty/)).toBeInTheDocument()
+})
+
+it('recovers a committed import before capacity preview and preserves newer variant edits', async () => {
+  window.history.replaceState({}, '', '/review-bag')
+  const imported = {
+    wishlist: [],
+    cart: [
+      { variantId: 'v1', quantity: 12 },
+      { variantId: 'v2', quantity: 1 },
+    ],
+  }
+  const current = [
+    { variantId: 'v1', quantity: 14 },
+    { variantId: 'v2', quantity: 1 },
+    { variantId: 'v3', quantity: 3 },
+  ]
+  localStorage.setItem(
+    'formlane.shopping-import.v2.customer-one',
+    JSON.stringify({
+      customerId: customer.id,
+      snapshot: JSON.stringify(imported),
+      key: 'prior-idempotency-key-123456',
+    }),
+  )
+  localStorage.setItem(
+    'formlane.cart.v1',
+    JSON.stringify({ version: 1, data: current }),
+  )
+  const fetchMock = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url === '/api/auth/session')
+      return { ok: true, json: async () => ({ customer }) }
+    if (url === '/api/auth/csrf')
+      return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+    if (url === '/api/auth/shopping')
+      return {
+        ok: true,
+        json: async () => ({ wishlist: [], cart: imported.cart, version: 1 }),
+      }
+    if (url === '/api/auth/shopping/import-status')
+      return { ok: true, json: async () => ({ status: 'completed' }) }
+    if (url === '/api/cart/validate') {
+      const lines = JSON.parse(String(options?.body)).lines as typeof current
+      return {
+        ok: true,
+        json: async () => ({
+          data: lines.map((x) => ({
+            ...x,
+            status: 'available',
+            product: {
+              name: 'Cotton Shirt',
+              slug: 'shirt',
+              price: 100,
+              image: null,
+            },
+            color: x.variantId === 'v1' ? 'Sand' : 'Ink',
+            size: x.variantId === 'v1' ? 'M' : 'L',
+          })),
+          subtotal: 0,
+        }),
+      }
+    }
+    throw new Error(`Unexpected request ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<App />)
+  const sand = await screen.findByLabelText(/Cotton Shirt — Sand \/ M/)
+  const ink = await screen.findByLabelText(/Cotton Shirt — Ink \/ L/)
+  fireEvent.change(sand, { target: { value: 'subtract' } })
+  fireEvent.change(ink, { target: { value: 'subtract' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save device choices' }))
+  expect(JSON.parse(localStorage.getItem('formlane.cart.v1')!).data).toEqual([
+    { variantId: 'v1', quantity: 2 },
+    { variantId: 'v3', quantity: 3 },
+  ])
+  expect(
+    fetchMock.mock.calls.some(
+      ([url]) =>
+        url === '/api/auth/shopping/preview' ||
+        url === '/api/auth/shopping/combine',
+    ),
+  ).toBe(false)
+})
+
+it('does not bypass capacity conflicts for an uncommitted attempt', async () => {
+  window.history.replaceState({}, '', '/review-bag')
+  const guest = { wishlist: [], cart: [{ variantId: 'v1', quantity: 12 }] }
+  localStorage.setItem(
+    'formlane.shopping-import.v2.customer-one',
+    JSON.stringify({
+      customerId: customer.id,
+      snapshot: JSON.stringify(guest),
+      key: 'prior-idempotency-key-123456',
+    }),
+  )
+  localStorage.setItem(
+    'formlane.cart.v1',
+    JSON.stringify({ version: 1, data: guest.cart }),
+  )
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url === '/api/auth/session')
+      return { ok: true, json: async () => ({ customer }) }
+    if (url === '/api/auth/csrf')
+      return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+    if (url === '/api/auth/shopping')
+      return { ok: true, json: async () => ({ ...guest, version: 1 }) }
+    if (url === '/api/auth/shopping/import-status')
+      return { ok: true, json: async () => ({ status: 'missing' }) }
+    if (url === '/api/auth/shopping/preview')
+      return {
+        ok: true,
+        json: async () => ({
+          version: 1,
+          account: guest,
+          guest,
+          combined: {
+            wishlist: [],
+            cart: [{ variantId: 'v1', quantity: 24 }],
+            conflicts: ['A combined variant exceeds 20 units.'],
+          },
+          quote: null,
+        }),
+      }
+    if (url === '/api/cart/validate')
+      return { ok: true, json: async () => ({ data: [], subtotal: 0 }) }
+    throw new Error(`Unexpected request ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<App />)
+  expect(
+    await screen.findByText('A combined variant exceeds 20 units.'),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Combine bags' })).toBeDisabled()
+  expect(
+    screen.getByRole('button', { name: 'Check earlier import again' }),
+  ).toBeInTheDocument()
+  expect(
+    fetchMock.mock.calls.some(([url]) => url === '/api/auth/shopping/combine'),
+  ).toBe(false)
+})
+
+it.each(['conflict', 'missing'] as const)(
+  'preserves device items when a locally completed attempt has server status %s',
+  async (status) => {
+    window.history.replaceState({}, '', '/review-bag')
+    const guest = { wishlist: ['shirt'], cart: [] }
+    localStorage.setItem(
+      'formlane.shopping-import.v2.customer-one',
+      JSON.stringify({
+        customerId: customer.id,
+        snapshot: JSON.stringify(guest),
+        key: 'prior-idempotency-key-123456',
+        completed: true,
+      }),
+    )
+    localStorage.setItem(
+      'formlane.wishlist.v1',
+      JSON.stringify({ version: 1, data: guest.wishlist }),
+    )
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/auth/session')
+        return { ok: true, json: async () => ({ customer }) }
+      if (url === '/api/auth/csrf')
+        return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+      if (url === '/api/auth/shopping')
+        return {
+          ok: true,
+          json: async () => ({ wishlist: [], cart: [], version: 0 }),
+        }
+      if (url === '/api/auth/shopping/import-status')
+        return { ok: true, json: async () => ({ status }) }
+      throw new Error(`Unexpected request ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'could not be verified',
+    )
+    expect(localStorage.getItem('formlane.wishlist.v1')).toContain('shirt')
+    expect(
+      screen.queryByRole('button', { name: 'Combine bags' }),
+    ).not.toBeInTheDocument()
+  },
+)
+
+it('ignores a recovery response after the customer switches accounts', async () => {
+  window.history.replaceState({}, '', '/review-bag')
+  const guest = { wishlist: ['shirt'], cart: [] }
+  localStorage.setItem(
+    'formlane.shopping-import.v2.customer-one',
+    JSON.stringify({
+      customerId: customer.id,
+      snapshot: JSON.stringify(guest),
+      key: 'prior-idempotency-key-123456',
+    }),
+  )
+  localStorage.setItem(
+    'formlane.wishlist.v1',
+    JSON.stringify({ version: 1, data: guest.wishlist }),
+  )
+  let activeCustomer: typeof customer | null = customer
+  let finish!: () => void
+  const held = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  let requested = false
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url === '/api/auth/session')
+        return { ok: true, json: async () => ({ customer: activeCustomer }) }
+      if (url === '/api/auth/csrf')
+        return { ok: true, json: async () => ({ csrfToken: 'test-csrf' }) }
+      if (url === '/api/auth/shopping')
+        return {
+          ok: true,
+          json: async () => ({ wishlist: [], cart: [], version: 0 }),
+        }
+      if (url === '/api/auth/shopping/import-status') {
+        requested = true
+        await held
+        return { ok: true, json: async () => ({ status: 'completed' }) }
+      }
+      throw new Error(`Unexpected request ${url}`)
+    }),
+  )
+  render(<App />)
+  await waitFor(() => expect(requested).toBe(true))
+  activeCustomer = null
+  fireEvent(
+    window,
+    new StorageEvent('storage', {
+      key: 'formlane.auth.changed',
+      newValue: 'switch',
+    }),
+  )
+  await screen.findByRole('link', { name: 'sign in' })
+  finish()
+  await waitFor(() =>
+    expect(localStorage.getItem('formlane.wishlist.v1')).toContain('shirt'),
+  )
+  expect(
+    screen.queryByRole('heading', { name: 'Resolve device items' }),
+  ).not.toBeInTheDocument()
+  expect(
+    localStorage.getItem('formlane.shopping-import.v2.customer-one'),
+  ).not.toBeNull()
 })
