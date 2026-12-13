@@ -84,11 +84,31 @@ export function useShopping() {
   if (!value) throw new Error('ShoppingProvider missing')
   return value
 }
-export function ShoppingProvider({ children }: { children: ReactNode }) {
+type AccountShopping = {
+  id: string
+  signOut: () => Promise<void>
+  fetch: (url: string, options: RequestInit) => Promise<Response>
+  request: (path: string, body: unknown, method?: string) => Promise<unknown>
+}
+const accountSnapshotSchema = z.object({
+  version: z.number().int().nonnegative(),
+  wishlist: wishlistSchema,
+  cart: cartSchema,
+})
+const shoppingEvent = 'formlane.account-shopping.changed'
+export function ShoppingProvider({
+  children,
+  account,
+}: {
+  children: ReactNode
+  account?: AccountShopping
+}) {
   const [wishlist, setWishlist] = useState(() =>
-    loadStored(WISHLIST_KEY, wishlistSchema, []),
+    account ? [] : loadStored(WISHLIST_KEY, wishlistSchema, []),
   )
-  const [cart, setCart] = useState(() => loadStored(CART_KEY, cartSchema, []))
+  const [cart, setCart] = useState(() =>
+    account ? [] : loadStored(CART_KEY, cartSchema, []),
+  )
   const [persistenceError, setPersistenceError] = useState(false)
   const [wishlistMessage, setWishlistMessage] = useState('')
   const [quote, setQuote] = useState<Quote | null>(null)
@@ -111,6 +131,103 @@ export function ShoppingProvider({ children }: { children: ReactNode }) {
     wishlistRef.current = next
     setWishlist(next)
   }, [])
+  const serverVersion = useRef(-1)
+  const mounted = useRef(true)
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const [accountReady, setAccountReady] = useState(!account)
+  const [accountError, setAccountError] = useState(false)
+  const [accountAttempt, setAccountAttempt] = useState(0)
+  const applyAccount = useCallback(
+    (data: unknown) => {
+      const snapshot = accountSnapshotSchema.parse(data)
+      if (!mounted.current || snapshot.version < serverVersion.current) return
+      serverVersion.current = snapshot.version
+      applyWishlist(snapshot.wishlist)
+      applyCart(snapshot.cart)
+      setAccountReady(true)
+      setAccountError(false)
+    },
+    [applyCart, applyWishlist],
+  )
+  const refreshAccount = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!account) return
+      const response = await account.fetch('/api/auth/shopping', {
+        cache: 'no-store',
+        signal,
+        headers: account ? { 'X-Formlane-Account': account.id } : {},
+      })
+      if (!response.ok)
+        throw new Error(
+          'Could not load account shopping data. Please try again.',
+        )
+      applyAccount(await response.json())
+    },
+    [applyAccount, account],
+  )
+  useEffect(() => {
+    mounted.current = true
+    if (!account)
+      return () => {
+        mounted.current = false
+      }
+    const controller = new AbortController()
+    void refreshAccount(controller.signal).catch(() => {
+      if (!controller.signal.aborted) setAccountError(true)
+    })
+    const sync = (event: StorageEvent) => {
+      if (event.key === shoppingEvent)
+        void refreshAccount().catch(() => setAccountError(true))
+    }
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted)
+        void refreshAccount().catch(() => setAccountError(true))
+    }
+    window.addEventListener('storage', sync)
+    window.addEventListener('pageshow', restored)
+    return () => {
+      mounted.current = false
+      controller.abort()
+      window.removeEventListener('storage', sync)
+      window.removeEventListener('pageshow', restored)
+    }
+  }, [account, refreshAccount, accountAttempt])
+  const accountMutation = useCallback(
+    (path: string, body: () => unknown) => {
+      if (!account || !accountReady) {
+        setWishlistMessage(
+          'Account shopping data is still loading. Please try again.',
+        )
+        return Promise.reject(
+          new Error('Account shopping data is still loading.'),
+        )
+      }
+      const next = queue.current
+        .catch(() => {})
+        .then(async () => {
+          if (!mounted.current)
+            throw new Error('Your session changed. Please retry.')
+          const result = await account.request(path, body())
+          if (!mounted.current) return
+          applyAccount(result)
+          try {
+            localStorage.setItem(shoppingEvent, crypto.randomUUID())
+          } catch {
+            /* Refresh on navigation. */
+          }
+        })
+      queue.current = next.catch((error) => {
+        if (mounted.current)
+          setWishlistMessage(
+            error instanceof Error
+              ? error.message
+              : 'Could not update your shopping data.',
+          )
+      })
+      return next
+    },
+    [account, accountReady, applyAccount],
+  )
   // Storage events are notifications: the event payload can already be stale.
   const reconcile = useCallback(
     (key: string | null) => {
@@ -129,6 +246,23 @@ export function ShoppingProvider({ children }: { children: ReactNode }) {
   )
   const mutateCart = useCallback(
     (action: Parameters<typeof cartReducer>[1]) => {
+      if (account) {
+        if (action.type === 'replace') return
+        const previous = cartRef.current.find((x) => x.variantId === action.id)
+        const operation =
+          action.type === 'remove'
+            ? 'remove'
+            : action.type === 'add'
+              ? 'add'
+              : action.quantity > (previous?.quantity ?? 0)
+                ? 'add'
+                : 'decrement'
+        void accountMutation('/shopping/cart', () => ({
+          variantId: action.id,
+          action: operation,
+        })).catch(() => {})
+        return
+      }
       let base = cartRef.current
       try {
         base = readStored(localStorage.getItem(CART_KEY), cartSchema, [])
@@ -146,10 +280,17 @@ export function ShoppingProvider({ children }: { children: ReactNode }) {
       }
       applyCart(next)
     },
-    [applyCart],
+    [account, accountMutation, applyCart],
   )
   const toggle = useCallback(
     (slug: string) => {
+      if (account) {
+        void accountMutation('/shopping/wishlist', () => ({
+          slug,
+          action: wishlistRef.current.includes(slug) ? 'remove' : 'add',
+        })).catch(() => {})
+        return
+      }
       let base = wishlistRef.current
       try {
         base = readStored(
@@ -177,9 +318,10 @@ export function ShoppingProvider({ children }: { children: ReactNode }) {
       }
       applyWishlist(next)
     },
-    [applyWishlist],
+    [account, accountMutation, applyWishlist],
   )
   useEffect(() => {
+    if (account) return
     const sync = (event: StorageEvent) => {
       if (
         event.storageArea !== localStorage ||
@@ -198,7 +340,7 @@ export function ShoppingProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('storage', sync)
       window.removeEventListener('pageshow', restored)
     }
-  }, [reconcile])
+  }, [reconcile, account])
   useEffect(() => {
     const controller = new AbortController()
     if (!cart.length) {
@@ -237,6 +379,14 @@ export function ShoppingProvider({ children }: { children: ReactNode }) {
           ? document.activeElement
           : null)
       try {
+        if (account) {
+          await accountMutation('/shopping/cart', () => ({
+            variantId: id,
+            action: 'add',
+          }))
+          setDrawer(true)
+          return
+        }
         reconcile(CART_KEY)
         const snapshot = cartRef.current
         const startRevision = revision.current
@@ -262,7 +412,7 @@ export function ShoppingProvider({ children }: { children: ReactNode }) {
         addingRef.current = false
       }
     },
-    [mutateCart, reconcile],
+    [account, accountMutation, mutateCart, reconcile],
   )
   const restoreFocus = useCallback(() => focusRef.current?.focus(), [])
   const value: Shopping = {
@@ -298,7 +448,41 @@ export function ShoppingProvider({ children }: { children: ReactNode }) {
         </p>
       )}
       {wishlistMessage && <p role="status">{wishlistMessage}</p>}
-      {children}
+      {account && (!accountReady || accountError) ? (
+        <div role={accountError ? 'alert' : 'status'}>
+          {accountError ? (
+            <>
+              Account shopping data is unavailable.{' '}
+              <button
+                onClick={() => {
+                  setAccountError(false)
+                  setAccountReady(false)
+                  setAccountAttempt((value) => value + 1)
+                }}
+              >
+                Try again
+              </button>{' '}
+              <button
+                onClick={() =>
+                  void account
+                    .signOut()
+                    .catch(() =>
+                      setWishlistMessage(
+                        'Could not sign out. Please try again.',
+                      ),
+                    )
+                }
+              >
+                Sign out
+              </button>
+            </>
+          ) : (
+            'Loading account shopping data…'
+          )}
+        </div>
+      ) : (
+        children
+      )}
     </Context.Provider>
   )
 }

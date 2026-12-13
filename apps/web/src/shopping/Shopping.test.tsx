@@ -191,9 +191,20 @@ it('opens and dismisses the bag while restoring focus', async () => {
       }),
     }),
   )
+  const catalogFetch = vi.mocked(fetch)
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, options?: RequestInit) =>
+      url === '/api/auth/session'
+        ? Promise.resolve({ ok: true, json: async () => ({ customer: null }) })
+        : catalogFetch(url, options),
+    ),
+  )
   try {
     render(<App />)
-    const button = screen.getByRole('button', { name: 'Shopping bag (0)' })
+    const button = await screen.findByRole('button', {
+      name: 'Shopping bag (0)',
+    })
     button.focus()
     fireEvent.click(button)
     expect(screen.getByRole('dialog')).toBeInTheDocument()

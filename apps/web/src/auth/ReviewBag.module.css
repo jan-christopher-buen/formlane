@@ -1,0 +1,113 @@
+.page {
+  padding: 48px 2.7%;
+  min-height: 65vh;
+}
+.page h1 {
+  font-size: clamp(3rem, 6vw, 5rem);
+  letter-spacing: -0.06em;
+  margin: 0 0 12px;
+}
+.intro {
+  font-size: 1.2rem;
+  margin: 0 0 40px;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr);
+  gap: 3%;
+}
+.row {
+  border-top: 1px solid #bbb;
+  padding: 20px 0;
+  display: grid;
+  grid-template-columns: minmax(80px, 25%) minmax(0, 1fr) auto;
+  gap: 20px;
+  align-items: start;
+}
+.row img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  background: #eee;
+}
+.row strong {
+  font-size: 1.2rem;
+}
+.layout aside {
+  background: #eee;
+  padding: 30px;
+  align-self: start;
+}
+.layout aside h2 {
+  font-size: 2rem;
+  margin-top: 0;
+}
+.total {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  border-top: 1px solid #bbb;
+  padding-top: 20px;
+  font-weight: 700;
+}
+.layout aside button {
+  background: #111;
+  color: white;
+  border: 1px solid #111;
+  width: 100%;
+  padding: 16px;
+  font-weight: 700;
+}
+.layout aside button:disabled {
+  background: #999;
+  border-color: #999;
+}
+.layout aside a {
+  display: block;
+  text-align: center;
+  margin-top: 20px;
+  text-decoration: underline;
+}
+@media (max-width: 700px) {
+  .page {
+    padding: 38px 16px;
+  }
+  .layout {
+    grid-template-columns: 1fr;
+    gap: 25px;
+  }
+  .row {
+    gap: 10px;
+    grid-template-columns: 90px minmax(0, 1fr);
+  }
+  .row > span {
+    grid-column: 2;
+  }
+  .layout aside {
+    padding: 22px;
+  }
+}
+
+.resolution {
+  padding: 24px;
+  margin: 24px 0;
+  background: #eee;
+}
+.resolution label {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+.resolution select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px;
+}
+.resolution button {
+  min-height: 44px;
+  padding: 10px 18px;
+  background: #111;
+  color: #fff;
+  border: 1px solid #111;
+}

@@ -555,12 +555,24 @@
 }
 @media (max-width: 400px) {
   .header {
-    gap: 6px;
+    gap: 2px;
+    padding-inline: 8px;
   }
   .header .logo {
-    font-size: 1.25rem;
+    font-size: 1rem;
   }
   .actions {
-    gap: 2px;
+    gap: 0;
+  }
+}
+@media (min-width: 701px) and (max-width: 900px) {
+  .header {
+    gap: 2%;
+  }
+  .nav {
+    gap: 20px;
+  }
+  .actions {
+    gap: 6px;
   }
 }

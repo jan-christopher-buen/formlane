@@ -32,11 +32,11 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 1. Workspace, API, database configuration, tests, and documentation (complete).
 2. Catalog, variants, and inventory (read-only API complete).
 3. Responsive storefront and product discovery (complete).
-4. Guest wishlist and shopping bag with read-only inventory validation (current milestone).
-5. Authentication and account synchronization.
+4. Guest wishlist and shopping bag with read-only inventory validation (complete).
+5. Authentication and account synchronization (in progress).
 6. Sandbox checkout, discounts, orders, administration, and deployment.
 
-The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. The current milestone includes guest shopping state and read-only availability checks; authentication, purchasing and administration remain outside scope.
+The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. The current milestone adds authentication and account synchronization; purchasing and administration remain outside scope.
 
 ## Assumptions and open decisions
 

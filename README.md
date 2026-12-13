@@ -4,7 +4,7 @@ Formlane is a fashion e-commerce application in development, designed as a portf
 
 ## Current status
 
-The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Guest wishlist and shopping bag are available; accounts, checkout, orders, and administration are planned.
+The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Guest shopping and an experimental customer account and synchronization implementation are included. Checkout, orders, and administration are planned. Account flows require additional end-to-end and security verification before production use.
 
 ## Stack
 
@@ -62,6 +62,12 @@ npm run test:integration
 
 Both `DATABASE_URL` and `TEST_DATABASE_URL` must be valid PostgreSQL URLs with explicit hosts and the public schema. Write-capable test operations require a loopback test host. The test URL must name `formlane_test`, while the development URL must name a different database; only a single `schema` query parameter is supported. The integration command validates the target, verifies the connected database name, applies migrations, and runs tests using scoped fixtures. These checks do not prove server identity or role permissions: use dedicated credentials and database access controls as described above. Avoid sourcing environment files from untrusted sources.
 
+### Local email capture
+
+For account verification and password recovery, run a local SMTP capture service such as Mailpit on `127.0.0.1:1025` and open its local web inbox. Set `APP_BASE_URL` to the exact storefront origin, normally `http://localhost:5173`; see `apps/api/.env.example` for the local SMTP settings. Mail is restricted to loopback outside production. Register with a test-only address, open the captured verification link, and enter the password chosen during registration to establish email ownership. Reset links are also delivered to the local inbox. Do not use real customer addresses or expose the inbox to a network. Docker is optional: Mailpit can run as a local executable.
+
+Email transport is intentionally disabled in production until an authenticated, TLS-protected delivery provider and operational controls are implemented. Process-local abuse limits do not coordinate across instances. This project has not undergone an independent security review and is not ready for production deployment.
+
 ## Scripts
 
 Run from the repository root:
@@ -79,9 +85,15 @@ Optimized catalog and editorial photography is included. Some catalog colors do 
 
 ## Guest shopping
 
-Save products to a guest wishlist and add available color and size variants to the shopping bag. Shopping data is kept in versioned browser storage and is not linked to an account. Clearing browser data removes it; if storage is unavailable, the storefront displays a warning. Wishlist and bag updates synchronize between tabs.
+Save products to a guest wishlist and add available color and size variants to the shopping bag. Guest shopping data is kept in versioned browser storage. Signed-in customers use account-scoped server storage. Clearing browser data removes it; if storage is unavailable, the storefront displays a warning. Wishlist and bag updates synchronize between tabs.
 
-The bag supports up to 50 distinct variant lines and 20 units per line; the wishlist supports up to 100 products. The API validates the current product price and available quantity without disclosing stock counts or modifying inventory. Only fully available lines contribute to the confirmed subtotal; requested quantities remain unchanged when stock is insufficient. Availability is a snapshot, not a reservation: a later checkout may require another check. Checkout, shipping charges, payment, and account synchronization are not yet available.
+The bag supports up to 50 distinct variant lines and 20 units per line; the wishlist supports up to 100 products. The API validates the current product price and available quantity without disclosing stock counts or modifying inventory. Only fully available lines contribute to the confirmed subtotal; requested quantities remain unchanged when stock is insufficient. Availability is a snapshot, not a reservation: a later checkout may require another check. Checkout, shipping charges, and payment are not yet available.
+
+## Customer accounts and device items
+
+Customers can create an account, verify their email, sign in, update their name, and change or reset their password. Signed-in wishlist and bag data is stored with the account. When device items exist after sign-in, the review page shows both collections before an explicit combine action. Wishlist products are deduplicated and matching bag quantities are added; limits and current availability are checked before import. Choosing **Decide later** leaves device items on the browser and the review remains available from the account page.
+
+Imports use a customer-scoped idempotency key and an account version to prevent duplicate retries and reject stale previews. Device data is removed only after successful confirmation and only if it has not changed since the preview. Interrupted or conflicting imports preserve device data. On a shared device, signing out does not copy account data into guest storage; pending guest items remain on that device. Pending retry records are kept separately per account, so another customer can review device items without seeing the previous account’s data. If device items change or an import response is lost, the original customer can retry the earlier attempt and explicitly resolve overlapping items; unrelated newer device items are retained.
 
 ## Image optimization
 

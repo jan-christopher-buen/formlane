@@ -37,6 +37,69 @@ const publicProduct = () => ({
   variants: { some: { active: true } },
 })
 
+export async function quoteCart(
+  db: PrismaClient,
+  lines: z.infer<typeof cartInput>['lines'],
+) {
+  const variants = await db.productVariant.findMany({
+    where: {
+      id: { in: lines.map((x) => x.variantId) },
+      active: true,
+      product: publicProduct(),
+    },
+    select: {
+      id: true,
+      color: { select: { name: true } },
+      size: { select: { name: true, code: true } },
+      inventory: { select: { quantity: true } },
+      product: {
+        select: {
+          name: true,
+          slug: true,
+          price: true,
+          images: {
+            select: { path: true, alt: true },
+            orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
+            take: 1,
+          },
+        },
+      },
+    },
+  })
+  const byId = new Map(variants.map((v) => [v.id, v]))
+  let subtotal = 0
+  const data = lines.map((line) => {
+    const v = byId.get(line.variantId)
+    if (!v)
+      return {
+        variantId: line.variantId,
+        quantity: line.quantity,
+        status: 'unavailable' as const,
+      }
+    const total = v.product.price * line.quantity
+    const status =
+      (v.inventory?.quantity ?? 0) >= line.quantity
+        ? ('available' as const)
+        : ('insufficient' as const)
+    if (status === 'available') subtotal += total
+    return {
+      variantId: line.variantId,
+      quantity: line.quantity,
+      status,
+      product: {
+        name: v.product.name,
+        slug: v.product.slug,
+        price: v.product.price,
+        image: v.product.images[0] ?? null,
+      },
+      color: v.color.name,
+      size: v.size.name,
+      lineTotal: total,
+    }
+  })
+  return { data, subtotal, currency: 'PHP' as const }
+}
+
 export function shoppingRouter(db: PrismaClient) {
   const router = Router()
   router.post('/cart/validate', async (req, res) => {
@@ -45,64 +108,7 @@ export function shoppingRouter(db: PrismaClient) {
       res.status(400).json({ error: 'Invalid input' })
       return
     }
-    const lines = parsed.data.lines
-    const variants = await db.productVariant.findMany({
-      where: {
-        id: { in: lines.map((x) => x.variantId) },
-        active: true,
-        product: publicProduct(),
-      },
-      select: {
-        id: true,
-        color: { select: { name: true } },
-        size: { select: { name: true, code: true } },
-        inventory: { select: { quantity: true } },
-        product: {
-          select: {
-            name: true,
-            slug: true,
-            price: true,
-            images: {
-              select: { path: true, alt: true },
-              orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
-              take: 1,
-            },
-          },
-        },
-      },
-    })
-    const byId = new Map(variants.map((v) => [v.id, v]))
-    let subtotal = 0
-    const data = lines.map((line) => {
-      const v = byId.get(line.variantId)
-      if (!v)
-        return {
-          variantId: line.variantId,
-          quantity: line.quantity,
-          status: 'unavailable' as const,
-        }
-      const total = v.product.price * line.quantity
-      const status =
-        (v.inventory?.quantity ?? 0) >= line.quantity
-          ? ('available' as const)
-          : ('insufficient' as const)
-      if (status === 'available') subtotal += total
-      return {
-        variantId: line.variantId,
-        quantity: line.quantity,
-        status,
-        product: {
-          name: v.product.name,
-          slug: v.product.slug,
-          price: v.product.price,
-          image: v.product.images[0] ?? null,
-        },
-        color: v.color.name,
-        size: v.size.name,
-        lineTotal: total,
-      }
-    })
-    res.json({ data, subtotal, currency: 'PHP' })
+    res.json(await quoteCart(db, parsed.data.lines))
   })
   router.post('/wishlist/products', async (req, res) => {
     const parsed = wishlistInput.safeParse(req.body)

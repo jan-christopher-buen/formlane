@@ -29,23 +29,24 @@ model ProductType {
 }
 
 model Product {
-  id               String           @id @default(cuid())
-  name             String
-  slug             String           @unique
-  description      String
-  materials        String
-  careInstructions String
-  price            Int
-  status           ProductStatus    @default(DRAFT)
-  categoryId       String
-  category         Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  productTypeId    String
-  productType      ProductType      @relation(fields: [productTypeId], references: [id], onDelete: Restrict)
-  publishedAt      DateTime?
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
-  variants         ProductVariant[]
-  images           ProductImage[]
+  id                String             @id @default(cuid())
+  name              String
+  slug              String             @unique
+  description       String
+  materials         String
+  careInstructions  String
+  price             Int
+  status            ProductStatus      @default(DRAFT)
+  categoryId        String
+  category          Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  productTypeId     String
+  productType       ProductType        @relation(fields: [productTypeId], references: [id], onDelete: Restrict)
+  publishedAt       DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  variants          ProductVariant[]
+  images            ProductImage[]
+  customerWishlists CustomerWishlist[]
 
   @@index([status, publishedAt, id])
   @@index([categoryId])
@@ -71,18 +72,19 @@ model Size {
 }
 
 model ProductVariant {
-  id        String    @id @default(cuid())
-  productId String
-  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
-  sku       String    @unique
-  colorId   String
-  color     Color     @relation(fields: [colorId], references: [id], onDelete: Restrict)
-  sizeId    String
-  size      Size      @relation(fields: [sizeId], references: [id], onDelete: Restrict)
-  active    Boolean   @default(true)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  inventory Inventory?
+  id            String             @id @default(cuid())
+  productId     String
+  product       Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sku           String             @unique
+  colorId       String
+  color         Color              @relation(fields: [colorId], references: [id], onDelete: Restrict)
+  sizeId        String
+  size          Size               @relation(fields: [sizeId], references: [id], onDelete: Restrict)
+  active        Boolean            @default(true)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  inventory     Inventory?
+  customerCarts CustomerCartItem[]
 
   @@unique([productId, colorId, sizeId])
   @@index([colorId, sizeId, active])
@@ -107,4 +109,102 @@ model ProductImage {
   displayOrder Int     @default(0)
 
   @@index([productId, displayOrder])
+}
+
+// Customer credentials are activated only after proof of email ownership.
+model Customer {
+  id              String             @id @default(cuid())
+  email           String             @unique
+  firstName       String
+  passwordHash    String
+  verifiedAt      DateTime
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  sessions        CustomerSession[]
+  tokens          CustomerToken[]
+  wishlist        CustomerWishlist[]
+  cart            CustomerCartItem[]
+  imports         ShoppingImport[]
+  shoppingVersion Int                @default(0)
+}
+
+model PendingRegistration {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  firstName    String
+  passwordHash String
+  tokenHash    String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([expiresAt])
+}
+
+model CustomerSession {
+  id            String   @id @default(cuid())
+  tokenHash     String   @unique
+  csrfHash      String
+  customerId    String
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+  lastSeenAt    DateTime @default(now())
+  idleExpiresAt DateTime
+  expiresAt     DateTime
+
+  @@index([customerId])
+  @@index([expiresAt])
+  @@index([idleExpiresAt])
+}
+
+enum CustomerTokenPurpose {
+  PASSWORD_RESET
+}
+
+model CustomerToken {
+  id         String               @id @default(cuid())
+  tokenHash  String               @unique
+  purpose    CustomerTokenPurpose
+  customerId String
+  customer   Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  createdAt  DateTime             @default(now())
+
+  @@index([customerId, purpose])
+  @@index([expiresAt])
+}
+
+model CustomerWishlist {
+  customerId String
+  productId  String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([customerId, productId])
+  @@index([productId])
+}
+
+model CustomerCartItem {
+  customerId String
+  variantId  String
+  quantity   Int
+  customer   Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@id([customerId, variantId])
+  @@index([variantId])
+}
+
+model ShoppingImport {
+  customerId   String
+  key          String
+  snapshotHash String
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+
+  @@id([customerId, key])
+  @@index([createdAt])
 }
