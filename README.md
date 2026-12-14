@@ -4,7 +4,7 @@ Formlane is a fashion e-commerce application in development, designed as a portf
 
 ## Current status
 
-The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Guest shopping, customer accounts, account synchronization, sandbox checkout, and customer order history are included. Administration and production deployment remain planned. No real payments are processed.
+The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Guest shopping, customer accounts, account synchronization, sandbox checkout, and customer order history are included. The administrator access and activity-log foundation is included; management interfaces and production deployment remain planned. No real payments are processed.
 
 ## Stack
 
@@ -106,3 +106,15 @@ For production hosting, configure the web server to serve `index.html` for store
 Verified customers can review their account bag, enter a delivery address, apply an eligible discount, and place a simulated order. Standard delivery is ₱120, or free for merchandise subtotals of at least ₱2,000 before discounts. WELCOME10 discounts merchandise by 10% once per customer. Prices and stock are verified by the server; an order does not collect or process payment. Customers can revisit their own order snapshots from My orders.
 
 If a submission is interrupted, checkout checks its customer-scoped key. A customer may explicitly cancel an unresolved attempt; the server records that decision before allowing a new checkout, so a delayed request cannot create an order. Personal delivery details are not stored in browser local storage.
+
+## Administrator access
+
+Administrator access is granted only to an existing verified account. There are no default administrator credentials or public administrator registration. With the local development database configured and migrations applied, run the following in an interactive terminal:
+
+```bash
+npm run admin:role -w @formlane/api -- grant
+```
+
+Enter the verified account email at the prompt and type `grant` to confirm. To revoke access, run the same command with `revoke` and confirm `revoke`. The command accepts no password and is restricted to an explicitly configured loopback development database; it does not create accounts. Role changes and their activity records commit together. Revoked roles are checked against the database on protected requests. Protect database credentials and limit local database access: a database owner can change roles or alter audit protections directly.
+
+The administrator activity endpoint is `GET /api/auth/admin/activity?page=1&limit=20`. It requires an authenticated administrator session and returns paginated, sanitized entries. Administration screens and management operations are not yet implemented.
