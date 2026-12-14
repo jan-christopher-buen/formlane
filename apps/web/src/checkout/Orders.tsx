@@ -8,7 +8,22 @@ import styles from './Checkout.module.css'
 
 const detailSchema = orderSchema.extend({ createdAt: z.string() })
 const historySchema = z.object({
-  data: z.array(detailSchema),
+  data: z.array(
+    z.object({
+      reference: z.string(),
+      status: z.string(),
+      createdAt: z.string(),
+      total: z.number(),
+      items: z.array(
+        z.object({
+          variantId: z.string(),
+          imagePath: z.string().nullable(),
+          imageAlt: z.string().nullable(),
+          quantity: z.number(),
+        }),
+      ),
+    }),
+  ),
   pagination: z.object({
     page: z.number(),
     totalPages: z.number(),

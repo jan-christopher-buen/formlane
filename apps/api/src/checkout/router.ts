@@ -71,7 +71,7 @@ export function registerCheckout(
       res.json(result)
     } catch (e) {
       if (e instanceof CheckoutError) {
-        res.status(e.status).json({ error: e.message })
+        res.status(e.status).json({ error: e.message, code: e.code })
         return
       }
       throw e
@@ -98,7 +98,7 @@ export function registerCheckout(
       res.json(await placeOrder(db, current, parsed.data))
     } catch (e) {
       if (e instanceof CheckoutError) {
-        res.status(e.status).json({ error: e.message })
+        res.status(e.status).json({ error: e.message, code: e.code })
         return
       }
       throw e
@@ -149,7 +149,7 @@ export function registerCheckout(
       res.json(await abandonOrder(db, current, parsed.data.key))
     } catch (e) {
       if (e instanceof CheckoutError) {
-        res.status(e.status).json({ error: e.message })
+        res.status(e.status).json({ error: e.message, code: e.code })
         return
       }
       throw e

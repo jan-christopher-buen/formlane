@@ -336,6 +336,14 @@ describe('checkout and orders', () => {
     expect(
       (await a.get('/api/auth/orders?page=1&limit=1')).body.pagination.total,
     ).toBe(1)
+    const summary = (await a.get('/api/auth/orders?page=1&limit=1')).body
+      .data[0]
+    expect(summary).not.toHaveProperty('email')
+    expect(summary).not.toHaveProperty('mobile')
+    expect(summary).not.toHaveProperty('street')
+    expect(summary).not.toHaveProperty('fullName')
+    expect(detail.body).toHaveProperty('email')
+    expect(detail.body).toHaveProperty('street')
     expect((await a.get('/api/auth/orders?page=2&limit=1')).body.data).toEqual(
       [],
     )

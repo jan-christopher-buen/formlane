@@ -37,6 +37,7 @@ export class RequestError extends Error {
   constructor(
     message: string,
     public status: number,
+    public code?: string,
   ) {
     super(message)
   }
@@ -155,12 +156,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const data: unknown = await response.json()
       if (!response.ok) {
-        const result = z.object({ error: z.string() }).safeParse(data)
+        const result = z
+          .object({ error: z.string(), code: z.string().optional() })
+          .safeParse(data)
         throw new RequestError(
           result.success
             ? result.data.error
             : 'Request failed. Please try again.',
           response.status,
+          result.success ? result.data.code : undefined,
         )
       }
       return data

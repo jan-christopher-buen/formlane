@@ -11,6 +11,7 @@ export class CheckoutError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code: string,
   ) {
     super(message)
   }
@@ -55,6 +56,22 @@ const orderSelect = {
   },
 } satisfies Prisma.OrderSelect
 
+const orderSummarySelect = {
+  reference: true,
+  status: true,
+  createdAt: true,
+  total: true,
+  items: {
+    select: {
+      variantId: true,
+      imagePath: true,
+      imageAlt: true,
+      quantity: true,
+    },
+    orderBy: { variantId: 'asc' as const },
+  },
+} satisfies Prisma.OrderSelect
+
 type Input = {
   key: string
   version: number
@@ -95,7 +112,8 @@ export async function quote(
       },
     },
   })
-  if (!customer.cart.length) throw new CheckoutError(409, 'Your bag is empty.')
+  if (!customer.cart.length)
+    throw new CheckoutError(409, 'Your bag is empty.', 'CART_EMPTY')
   const now = new Date()
   const items = customer.cart.map(({ variant: v, quantity }) => {
     const p = v.product
@@ -113,6 +131,7 @@ export async function quote(
       throw new CheckoutError(
         409,
         'An item is unavailable or has insufficient stock. Review your bag.',
+        'ITEM_UNAVAILABLE',
       )
     return {
       variantId: v.id,
@@ -143,7 +162,11 @@ export async function quote(
       : null
     const eligible = eligibleDiscount(discount, now, !!redeemed)
     if (eligible === null)
-      throw new CheckoutError(409, 'This discount is invalid or unavailable.')
+      throw new CheckoutError(
+        409,
+        'This discount is invalid or unavailable.',
+        'DISCOUNT_UNAVAILABLE',
+      )
     discountId = discount!.id
     percent = eligible
   }
@@ -152,7 +175,11 @@ export async function quote(
     percent,
   )
   if (totals.subtotal > 2_147_483_647 || totals.total > 2_147_483_647)
-    throw new CheckoutError(409, 'Your bag total exceeds the supported limit.')
+    throw new CheckoutError(
+      409,
+      'Your bag total exceeds the supported limit.',
+      'TOTAL_LIMIT',
+    )
   const content = {
     version: customer.shoppingVersion,
     items,
@@ -199,7 +226,7 @@ export async function placeOrder(
       include: { customer: true },
     })
     if (!current || !current.customer.verifiedAt)
-      throw new CheckoutError(401, 'Please sign in.')
+      throw new CheckoutError(401, 'Please sign in.', 'AUTH_REQUIRED')
     const existing = await tx.order.findUnique({
       where: {
         customerId_idempotencyKey: {
@@ -214,6 +241,7 @@ export async function placeOrder(
         throw new CheckoutError(
           409,
           'This submission key belongs to another order request.',
+          'ORDER_KEY_CONFLICT',
         )
       const { requestHash: _, ...order } = existing
       void _
@@ -226,7 +254,11 @@ export async function placeOrder(
         },
       })
     )
-      throw new CheckoutError(409, 'This order attempt was abandoned.')
+      throw new CheckoutError(
+        409,
+        'This order attempt was abandoned.',
+        'ORDER_ABANDONED',
+      )
     if (input.discountCode)
       await tx.$queryRaw`SELECT id FROM "Discount" WHERE code = ${input.discountCode} FOR UPDATE`
     // Lock catalog and inventory in a deterministic order; customer cart writers use the customer lock.
@@ -247,6 +279,7 @@ export async function placeOrder(
       throw new CheckoutError(
         409,
         'Your checkout changed. Review your order again.',
+        'CHECKOUT_STALE',
       )
     for (const item of reviewed.items) {
       const updated = await tx.inventory.updateMany({
@@ -257,6 +290,7 @@ export async function placeOrder(
         throw new CheckoutError(
           409,
           'An item has insufficient stock. Review your bag.',
+          'ITEM_UNAVAILABLE',
         )
     }
     const order = await tx.order.create({
@@ -313,7 +347,7 @@ export async function orderHistory(
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: (page - 1) * limit,
       take: limit,
-      select: orderSelect,
+      select: orderSummarySelect,
     }),
     db.order.count({ where }),
   ])
@@ -360,7 +394,8 @@ export async function abandonOrder(
         idleExpiresAt: { gt: now },
       },
     })
-    if (!current) throw new CheckoutError(401, 'Please sign in.')
+    if (!current)
+      throw new CheckoutError(401, 'Please sign in.', 'AUTH_REQUIRED')
     const order = await tx.order.findUnique({
       where: {
         customerId_idempotencyKey: {
