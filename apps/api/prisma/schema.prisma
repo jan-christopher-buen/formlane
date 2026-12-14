@@ -111,11 +111,31 @@ model ProductImage {
   @@index([productId, displayOrder])
 }
 
+enum CustomerRole {
+  CUSTOMER
+  ADMIN
+}
+
+model AdminActivity {
+  id           String   @id @default(cuid())
+  actorId      String?
+  actorKind    String
+  action       String
+  resourceType String
+  resourceId   String
+  summary      Json
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt, id])
+  @@index([actorId, createdAt])
+}
+
 // Customer credentials are activated only after proof of email ownership.
 model Customer {
   id              String                @id @default(cuid())
   email           String                @unique
   firstName       String
+  role            CustomerRole          @default(CUSTOMER)
   passwordHash    String
   verifiedAt      DateTime
   createdAt       DateTime              @default(now())
