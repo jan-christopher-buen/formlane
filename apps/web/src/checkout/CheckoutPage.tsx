@@ -72,7 +72,21 @@ export function CheckoutHeader() {
       <a className={styles.logo} href="/">
         FORMLANE
       </a>
-      <span>♧ &nbsp; Sandbox checkout</span>
+      <span className={styles.sandbox}>
+        <svg
+          aria-hidden="true"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+        >
+          <rect x="4" y="10" width="16" height="11" rx="1" />
+          <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+        </svg>{' '}
+        Sandbox checkout
+      </span>
     </header>
   )
 }
@@ -192,11 +206,26 @@ export function CheckoutPage() {
   }, [error])
   useEffect(() => {
     const onHistory = (event: PopStateEvent) => {
-      setStep(event.state?.checkoutStep === 'review' ? 'review' : 'delivery')
+      if (event.state?.checkoutStep === 'review') {
+        const next = addressErrors(address)
+        if (Object.keys(next).length) {
+          setErrors(next)
+          setError('Check the highlighted delivery details.')
+          window.history.replaceState(
+            { checkoutStep: 'delivery' },
+            '',
+            '/checkout',
+          )
+          setStep('delivery')
+          return
+        }
+        setError('')
+        setStep('review')
+      } else setStep('delivery')
     }
     window.addEventListener('popstate', onHistory)
     return () => window.removeEventListener('popstate', onHistory)
-  }, [])
+  }, [address])
   useEffect(() => {
     heading.current?.focus()
   }, [step])
@@ -214,7 +243,18 @@ export function CheckoutPage() {
     setStep('review')
     window.scrollTo(0, 0)
   }
+  function goDelivery() {
+    window.history.replaceState({ checkoutStep: 'delivery' }, '', '/checkout')
+    setStep('delivery')
+  }
   async function submit() {
+    const next = addressErrors(address)
+    if (Object.keys(next).length) {
+      setErrors(next)
+      setError('Check the highlighted delivery details.')
+      goDelivery()
+      return
+    }
     if (!quote || inFlight.current || !customer) return
     inFlight.current = true
     setBusy(true)
@@ -257,7 +297,14 @@ export function CheckoutPage() {
         mounted.current &&
         e instanceof RequestError &&
         e.status === 409 &&
-        e.message !== 'This submission key belongs to another order request.'
+        [
+          'CART_EMPTY',
+          'ITEM_UNAVAILABLE',
+          'DISCOUNT_UNAVAILABLE',
+          'TOTAL_LIMIT',
+          'CHECKOUT_STALE',
+          'ORDER_ABANDONED',
+        ].includes(e.code ?? '')
       ) {
         if (
           localStorage.getItem(keyFor(customer.id)) !== lastRequest.current?.key
@@ -474,7 +521,13 @@ export function CheckoutPage() {
                       <br />
                       {customer.email}
                     </p>
-                    <button onClick={() => setStep('delivery')}>Edit</button>
+                    <button
+                      className={styles.secondary}
+                      aria-label="Edit contact"
+                      onClick={goDelivery}
+                    >
+                      Edit
+                    </button>
                   </div>
                   <div className={styles.reviewRow}>
                     <h2>Delivery address</h2>
@@ -485,7 +538,13 @@ export function CheckoutPage() {
                       <br />
                       {address.mobile}
                     </p>
-                    <button onClick={() => setStep('delivery')}>Edit</button>
+                    <button
+                      className={styles.secondary}
+                      aria-label="Edit delivery address"
+                      onClick={goDelivery}
+                    >
+                      Edit
+                    </button>
                   </div>
                   <div className={styles.reviewRow}>
                     <h2>Delivery method</h2>
@@ -498,6 +557,18 @@ export function CheckoutPage() {
                       <br />
                       No real payment will be taken.
                     </p>
+                  </div>
+                  <div className={styles.actions}>
+                    <button
+                      className={styles.button}
+                      disabled={busy}
+                      onClick={() => void submit()}
+                    >
+                      {busy ? 'Placing order…' : 'Place test order'}
+                    </button>
+                    <button className={styles.secondary} onClick={goDelivery}>
+                      Back to delivery
+                    </button>
                   </div>
                 </>
               )}
@@ -525,20 +596,7 @@ export function CheckoutPage() {
                     </button>
                   )}
                 </div>
-              ) : (
-                <>
-                  <button
-                    className={styles.button}
-                    disabled={busy}
-                    onClick={() => void submit()}
-                  >
-                    {busy ? 'Placing order…' : 'Place test order'}
-                  </button>
-                  <button onClick={() => setStep('delivery')}>
-                    Back to delivery
-                  </button>
-                </>
-              )}
+              ) : null}
             </OrderSummary>
           </div>
         )}

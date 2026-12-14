@@ -70,7 +70,8 @@ export function addressErrors(
         (x) => x.charCodeAt(0) < 32 || x.charCodeAt(0) === 127,
       )
     )
-      errors[key] = 'Enter a valid value.'
+      errors[key] =
+        `Enter a valid ${{ fullName: 'full name', street: 'street address', barangay: 'barangay', city: 'city or municipality', region: 'province or region', postalCode: 'postal code', mobile: 'mobile number' }[key]}.`
   if (
     !/^(?:\+63|63|0)9\d{9}$/.test(
       address.mobile.trim().replace(/[\s-]/g, ''),

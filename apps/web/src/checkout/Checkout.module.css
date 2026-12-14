@@ -1,9 +1,20 @@
 .header {
   display: flex;
   justify-content: space-between;
+  gap: 1rem;
   align-items: center;
   padding: 1rem 3%;
   border-bottom: 1px solid #aaa;
+}
+.sandbox {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  font-size: clamp(0.75rem, 2vw, 1rem);
+}
+.sandbox svg {
+  flex: none;
 }
 .logo {
   font-size: 2rem;
@@ -60,6 +71,7 @@
   min-width: 0;
 }
 .field input {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
   border: 1px solid #111;
@@ -196,7 +208,7 @@
   }
   .layout {
     display: flex;
-    flex-direction: column-reverse;
+    flex-direction: column;
     gap: 1.5rem;
   }
   .layout > * {
@@ -277,5 +289,42 @@
   .previews img {
     width: 72px;
     height: 72px;
+  }
+}
+
+.secondary,
+.discount button,
+.reviewRow button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #111;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.discount div button {
+  border: 1px solid #111;
+  text-decoration: none;
+}
+.guest {
+  max-width: 800px;
+}
+.guest h1 {
+  font-size: clamp(2.5rem, 6vw, 5rem);
+  letter-spacing: -0.05em;
+}
+@media (max-width: 700px) {
+  .header {
+    gap: 0.5rem;
+  }
+  .logo {
+    font-size: clamp(1.25rem, 7vw, 1.6rem);
   }
 }

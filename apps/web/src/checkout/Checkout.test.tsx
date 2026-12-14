@@ -31,6 +31,8 @@ function mockApi(
     pending?: boolean
     failOrder?: boolean
     conflict?: boolean
+    status?: string
+    conflictCode?: string
   } = {},
 ) {
   const calls = vi.fn(async (url: string, init?: RequestInit) => {
@@ -116,7 +118,7 @@ function mockApi(
           shipping: 0,
           total: 228000,
           discountCode: null,
-          status: 'CONFIRMED',
+          status: options.status ?? 'CONFIRMED',
           paymentStatus: 'SIMULATED',
           history: [
             { status: 'CONFIRMED', createdAt: '2026-12-13T00:00:00.000Z' },
@@ -133,6 +135,7 @@ function mockApi(
         status: 409,
         json: async () => ({
           error: 'Your checkout changed. Review your order again.',
+          code: options.conflictCode ?? 'CHECKOUT_STALE',
         }),
       }
     throw new Error(`Unexpected ${url}`)
@@ -150,7 +153,7 @@ it('requires an account to open checkout', async () => {
   window.history.replaceState({}, '', '/checkout')
   mockApi({ signedIn: false })
   render(<App />)
-  expect(await screen.findByRole('link', { name: 'sign in' })).toHaveAttribute(
+  expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute(
     'href',
     '/sign-in?returnTo=%2Fcheckout',
   )
@@ -190,7 +193,7 @@ it('validates delivery, applies and removes discounts, and retains entries when 
   expect(
     screen.getByRole('heading', { name: 'Review order' }),
   ).toBeInTheDocument()
-  fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!)
+  fireEvent.click(screen.getByRole('button', { name: 'Edit contact' }))
   expect(screen.getByLabelText('Street address')).toHaveValue('24 Acacia')
   expect(screen.getByLabelText('Email address')).toHaveAttribute('readonly')
 })
@@ -396,7 +399,7 @@ it('ignores a delayed quotation after account switching', async () => {
       newValue: 'switch',
     }),
   )
-  await screen.findByRole('link', { name: 'sign in' })
+  await screen.findByRole('link', { name: 'Sign in' })
   finish()
   await waitFor(() =>
     expect(screen.queryByText('Cotton Shirt')).not.toBeInTheDocument(),
@@ -441,4 +444,88 @@ it('ignores an older discount quotation after a newer removal completes', async 
     expect(screen.getByLabelText('Discount code')).toHaveValue(''),
   )
   expect(screen.queryByText('LATE')).not.toBeInTheDocument()
+})
+
+it('rejects browser forward to review after the street address is removed', async () => {
+  window.history.replaceState({}, '', '/checkout')
+  const calls = mockApi()
+  render(<App />)
+  await screen.findByRole('button', { name: 'Review order' })
+  for (const [name, value] of Object.entries({
+    'Full name': 'Mika Santos',
+    'Street address': '24 Acacia',
+    Barangay: 'Central',
+    'City or municipality': 'Quezon City',
+    'Province or region': 'Metro Manila',
+    'Postal code': '1100',
+    Mobile: '09170000000',
+  }))
+    fireEvent.change(screen.getByLabelText(name), { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: 'Review order' }))
+  fireEvent(window, new PopStateEvent('popstate', { state: {} }))
+  fireEvent.change(screen.getByLabelText('Street address'), {
+    target: { value: '' },
+  })
+  fireEvent(
+    window,
+    new PopStateEvent('popstate', { state: { checkoutStep: 'review' } }),
+  )
+  expect(screen.getByLabelText('Street address')).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  )
+  expect(screen.getByText('Enter a valid street address.')).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Place test order' }),
+  ).not.toBeInTheDocument()
+  expect(
+    localStorage.getItem('formlane.checkout.pending.v1.customer-checkout'),
+  ).toBeNull()
+  expect(
+    calls.mock.calls.some(([url]) => url === '/api/auth/checkout/orders'),
+  ).toBe(false)
+})
+it('does not present a cancelled order as confirmed', async () => {
+  window.history.replaceState(
+    {},
+    '',
+    '/checkout/confirmation/FL-AAAAAAAAAAAAAAAAAAAAAAAA',
+  )
+  mockApi({ status: 'CANCELLED' })
+  render(<App />)
+  expect(
+    await screen.findByRole('heading', { name: 'Order cancelled' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole('heading', { name: 'Order confirmed' }),
+  ).not.toBeInTheDocument()
+  expect(screen.getByText('This order has been cancelled.')).toBeInTheDocument()
+})
+
+it('keeps a submission key when a conflict has an unrecognized code', async () => {
+  window.history.replaceState({}, '', '/checkout')
+  mockApi({ conflict: true, conflictCode: 'UNEXPECTED_CONFLICT' })
+  render(<App />)
+  await screen.findByRole('button', { name: 'Review order' })
+  for (const [name, value] of Object.entries({
+    'Full name': 'Mika Santos',
+    'Street address': '24 Acacia',
+    Barangay: 'Central',
+    'City or municipality': 'Quezon City',
+    'Province or region': 'Metro Manila',
+    'Postal code': '1100',
+    Mobile: '09170000000',
+  }))
+    fireEvent.change(screen.getByLabelText(name), { target: { value } })
+  fireEvent.click(screen.getByRole('button', { name: 'Review order' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Place test order' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Check the earlier order',
+  )
+  expect(
+    localStorage.getItem('formlane.checkout.pending.v1.customer-checkout'),
+  ).toBeTruthy()
+  expect(
+    screen.getByRole('region', { name: 'Earlier order' }),
+  ).toBeInTheDocument()
 })

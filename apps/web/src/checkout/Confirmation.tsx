@@ -51,10 +51,24 @@ export function Confirmation({ reference }: { reference: string }) {
           <div className={styles.layout}>
             <section className={styles.main}>
               <div aria-hidden="true" style={{ fontSize: '4rem' }}>
-                ✓
+                {order.status === 'CANCELLED' ? '×' : '✓'}
               </div>
-              <h1>Order confirmed</h1>
-              <h2>Thank you, {customer?.firstName}.</h2>
+              <h1>
+                {order.status === 'CANCELLED'
+                  ? 'Order cancelled'
+                  : order.status === 'DELIVERED'
+                    ? 'Order delivered'
+                    : order.status === 'SHIPPED'
+                      ? 'Order shipped'
+                      : order.status === 'PREPARING'
+                        ? 'Order preparing'
+                        : 'Order confirmed'}
+              </h1>
+              <h2>
+                {order.status === 'CANCELLED'
+                  ? 'This order has been cancelled.'
+                  : `Thank you, ${customer?.firstName}.`}
+              </h2>
               <p>Order {order.reference} · Sandbox order</p>
               <p>No real payment was taken.</p>
               <div className={styles.status} aria-label="Order status">
