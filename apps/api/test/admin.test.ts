@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { spawnSync } from 'node:child_process'
 import type { Prisma } from '@prisma/client'
 import { recordActivity } from '../src/admin/activity.js'
 
@@ -43,4 +44,20 @@ describe('activity sanitization', () => {
     ).rejects.toThrow()
     expect(create).not.toHaveBeenCalled()
   })
+})
+
+it('refuses noninteractive provisioning and command-line account details', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      'scripts/admin-role.ts',
+      'grant',
+      'person@example.test',
+    ],
+    { encoding: 'utf8', input: '' },
+  )
+  expect(result.status).not.toBe(0)
+  expect(result.stderr).toContain('Run interactively')
 })

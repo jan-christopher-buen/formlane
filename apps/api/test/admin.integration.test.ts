@@ -196,12 +196,25 @@ describe('administrator foundation', () => {
         baseUrl: 'http://localhost:5173',
         mailer: { async send() {} },
       })
+      await recordActivity(tx, {
+        actor: { kind: 'ADMIN', id: customer.id },
+        action: 'ADMIN_ROLE_GRANTED',
+        resourceType: 'CUSTOMER',
+        resourceId: customer.id,
+        summary: { previousRole: 'CUSTOMER', newRole: 'ADMIN' },
+      })
       const result = await request(app)
         .get('/api/auth/admin/activity?page=1&limit=1')
         .set('Cookie', [`formlane_session=${token}`])
       expect(result.status).toBe(200)
       expect(result.body.data).toHaveLength(1)
       expect(result.body.pagination.limit).toBe(1)
+      const second = await request(app)
+        .get('/api/auth/admin/activity?page=2&limit=1')
+        .set('Cookie', [`formlane_session=${token}`])
+      expect(second.status).toBe(200)
+      expect(second.body.data).toHaveLength(1)
+      expect(second.body.data[0].id).not.toBe(result.body.data[0].id)
       expect(await setLocalAdminRole(client, customer.email, 'CUSTOMER')).toBe(
         'changed',
       )
