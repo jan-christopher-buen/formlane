@@ -19,6 +19,11 @@ try {
   if (rows[0]?.name !== parsed.pathname.slice(1))
     throw new Error('Unexpected development database identity')
   await seedCatalog(db)
+  await db.discount.upsert({
+    where: { code: 'WELCOME10' },
+    create: { code: 'WELCOME10', percent: 10 },
+    update: {},
+  })
   console.log('Seeded 24 products and 124 variants')
 } finally {
   await db.$disconnect()

@@ -18,7 +18,14 @@ type Mode =
   | 'resend-verification'
   | 'reset-password'
 function safeReturn() {
-  const raw = new URLSearchParams(window.location.search).get('returnTo')
+  let saved: string | null = null
+  try {
+    saved = sessionStorage.getItem('formlane.auth.returnTo')
+  } catch {
+    /* Continue without a saved destination. */
+  }
+  const raw =
+    new URLSearchParams(window.location.search).get('returnTo') || saved
   if (
     !raw ||
     !raw.startsWith('/') ||
@@ -136,15 +143,31 @@ export function AuthPage({ mode }: { mode: Mode }) {
         if (!customer)
           throw new Error('Could not confirm your session. Please try again.')
         notifyAuthChange()
-        window.location.assign(pendingGuest() ? '/review-bag' : safeReturn())
+        const destination = safeReturn()
+        try {
+          sessionStorage.removeItem('formlane.auth.returnTo')
+        } catch {
+          /* Navigation still works. */
+        }
+        window.location.assign(
+          pendingGuest()
+            ? `/review-bag?returnTo=${encodeURIComponent(destination)}`
+            : destination,
+        )
         return
       }
-      if (mode === 'create-account')
+      if (mode === 'create-account') {
+        try {
+          sessionStorage.setItem('formlane.auth.returnTo', safeReturn())
+        } catch {
+          /* Continue without persistence. */
+        }
         await auth.request('/register', {
           firstName: form.get('firstName'),
           email: form.get('email'),
           password: form.get('password'),
         })
+      }
       if (mode === 'forgot-password' || mode === 'resend-verification')
         await auth.request(`/${mode}`, { email: form.get('email') })
       if (mode === 'verify-email')
@@ -205,7 +228,10 @@ export function AuthPage({ mode }: { mode: Mode }) {
         {message ? (
           <div role="status">
             <p>{message}</p>
-            <a className={styles.link} href="/sign-in">
+            <a
+              className={styles.link}
+              href={`/sign-in?returnTo=${encodeURIComponent(safeReturn())}`}
+            >
               Sign in
             </a>
           </div>
@@ -292,7 +318,10 @@ export function AuthPage({ mode }: { mode: Mode }) {
                 Resend verification email
               </a>
             </p>
-            <a className={styles.secondary} href="/create-account">
+            <a
+              className={styles.secondary}
+              href={`/create-account?returnTo=${encodeURIComponent(safeReturn())}`}
+            >
               Create account
             </a>
           </div>
@@ -300,7 +329,10 @@ export function AuthPage({ mode }: { mode: Mode }) {
         {mode === 'create-account' && (
           <p className={styles.separator}>
             Already have an account?{' '}
-            <a className={styles.link} href="/sign-in">
+            <a
+              className={styles.link}
+              href={`/sign-in?returnTo=${encodeURIComponent(safeReturn())}`}
+            >
               Sign in
             </a>
           </p>
@@ -383,6 +415,9 @@ export function AccountPage({ security = false }: { security?: boolean }) {
             </button>
           </form>
           <nav>
+            <a className={styles.link} href="/account/orders">
+              My orders
+            </a>
             <a className={styles.link} href="/account/security">
               Change password
             </a>

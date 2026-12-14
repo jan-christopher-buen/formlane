@@ -342,6 +342,12 @@ export function ReviewBag() {
       <p className={styles.intro}>
         You have items on this device and in your account.
       </p>
+      {new URLSearchParams(window.location.search).get('returnTo') ===
+        '/checkout' && (
+        <p>
+          <a href="/checkout">Continue to checkout</a>
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {error && (!blocked || !previous) && (
         <button type="button" onClick={() => void load(guest)}>
@@ -453,7 +459,9 @@ export function ReviewBag() {
       )}
       {result ? (
         <p role="status">
-          {result} <a href="/cart">View shopping bag</a>
+          {result} <a href="/cart">View shopping bag</a>{' '}
+          {new URLSearchParams(window.location.search).get('returnTo') ===
+            '/checkout' && <a href="/checkout">Continue to checkout</a>}
         </p>
       ) : !data ? (
         <p role="status">

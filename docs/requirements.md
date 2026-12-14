@@ -25,7 +25,7 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 - A visitor can browse the storefront and public catalog on mobile and desktop, including search and product availability.
 - `GET /api/health` returns HTTP 200 with `{"status":"ok"}`; an unknown route returns JSON with HTTP 404.
 - Unit tests run without a database; database integration tests use a separate test database.
-- In the planned MVP, a customer can select an in-stock variant, add it to a cart, and complete a sandbox order; an administrator can update inventory and inspect that order. Exact eligibility and fulfillment rules require product decisions.
+- A verified customer can select an in-stock variant, complete a sandbox order, and review owned order history; administrative order and inventory tools remain planned.
 
 ## Scope and roadmap
 
@@ -33,11 +33,11 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 2. Catalog, variants, and inventory (read-only API complete).
 3. Responsive storefront and product discovery (complete).
 4. Guest wishlist and shopping bag with read-only inventory validation (complete).
-5. Authentication and account synchronization (in progress).
-6. Sandbox checkout, discounts, orders, administration, and deployment.
+5. Authentication and account synchronization (implemented).
+6. Sandbox checkout, discounts, and customer orders (implemented); administration and deployment remain planned.
 
-The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. The current milestone adds authentication and account synchronization; purchasing and administration remain outside scope.
+The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. Sandbox checkout does not process payments or provide administration.
 
 ## Assumptions and open decisions
 
-The initial product is assumed to serve one retailer. Decisions remain on target markets and currency, tax and shipping, identity provider, inventory reservation, returns, discount rules, payment provider, accessibility target, data retention, and operational ownership. Roadmap order and measurable business goals are provisional.
+The initial product is assumed to serve one retailer. The sandbox uses Philippine pesos, standard shipping, WELCOME10, and no inventory reservation. Decisions remain on tax, returns, real payment providers, accessibility targets, data retention, and operational ownership. Roadmap order and measurable business goals are provisional.

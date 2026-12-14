@@ -11,6 +11,10 @@ import { NotFound } from './pages/NotFound'
 import { ShoppingProvider } from './shopping/ShoppingProvider'
 import { CartDrawer, CartPage } from './shopping/CartViews'
 import { WishlistPage } from './shopping/WishlistPage'
+import { CheckoutPage, CheckoutHeader } from './checkout/CheckoutPage'
+import checkoutStyles from './checkout/Checkout.module.css'
+import { Confirmation } from './checkout/Confirmation'
+import { Orders } from './checkout/Orders'
 
 function Layout({ children }: { children: ReactNode }) {
   return (
@@ -56,12 +60,45 @@ function RoutedApp() {
         </button>
       </p>
     )
-  const protectedPage = [
-    '/account',
-    '/account/security',
-    '/review-bag',
-  ].includes(path)
-  if (protectedPage && !auth.customer)
+  const protectedPage =
+    ['/account', '/account/security', '/review-bag'].includes(path) ||
+    path === '/account/orders' ||
+    /^\/account\/orders\/FL-[A-F0-9]{24}$/.test(path) ||
+    path === '/checkout' ||
+    /^\/checkout\/confirmation\/FL-[A-F0-9]{24}$/.test(path)
+  if (path === '/checkout' && !auth.customer)
+    page = (
+      <>
+        <CheckoutHeader />
+        <main
+          id="main"
+          className={`${checkoutStyles.page} ${checkoutStyles.guest}`}
+        >
+          <h1>Sign in to checkout</h1>
+          <p>
+            Sign in or create an account to continue with your shopping bag.
+          </p>
+          <div className={checkoutStyles.actions}>
+            <a
+              className={checkoutStyles.button}
+              href="/sign-in?returnTo=%2Fcheckout"
+            >
+              Sign in
+            </a>
+            <a
+              className={checkoutStyles.secondary}
+              href="/create-account?returnTo=%2Fcheckout"
+            >
+              Create account
+            </a>
+            <a className={checkoutStyles.secondary} href="/cart">
+              Back to bag
+            </a>
+          </div>
+        </main>
+      </>
+    )
+  else if (protectedPage && !auth.customer)
     page = (
       <p>
         Please{' '}
@@ -90,6 +127,12 @@ function RoutedApp() {
         }
       />
     )
+  else if (path === '/checkout') page = <CheckoutPage />
+  else if (/^\/checkout\/confirmation\/FL-[A-F0-9]{24}$/.test(path))
+    page = <Confirmation reference={path.split('/')[3]!} />
+  else if (path === '/account/orders') page = <Orders />
+  else if (/^\/account\/orders\/FL-[A-F0-9]{24}$/.test(path))
+    page = <Orders reference={path.split('/')[3]!} />
   else if (path === '/account') page = <AccountPage />
   else if (path === '/account/security') page = <AccountPage security />
   else if (path === '/review-bag') page = <ReviewBag />
@@ -105,7 +148,11 @@ function RoutedApp() {
   else page = <NotFound />
   return (
     <ShoppingProvider key={account?.id ?? 'guest'} account={account}>
-      <Layout>{page}</Layout>
+      {path === '/checkout' || path.startsWith('/checkout/confirmation/') ? (
+        page
+      ) : (
+        <Layout>{page}</Layout>
+      )}
     </ShoppingProvider>
   )
 }

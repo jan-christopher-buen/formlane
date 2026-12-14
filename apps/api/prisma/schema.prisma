@@ -113,19 +113,22 @@ model ProductImage {
 
 // Customer credentials are activated only after proof of email ownership.
 model Customer {
-  id              String             @id @default(cuid())
-  email           String             @unique
+  id              String                @id @default(cuid())
+  email           String                @unique
   firstName       String
   passwordHash    String
   verifiedAt      DateTime
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
   sessions        CustomerSession[]
   tokens          CustomerToken[]
   wishlist        CustomerWishlist[]
   cart            CustomerCartItem[]
   imports         ShoppingImport[]
-  shoppingVersion Int                @default(0)
+  shoppingVersion Int                   @default(0)
+  abandonments    CheckoutAbandonment[]
+  orders          Order[]
+  redemptions     DiscountRedemption[]
 }
 
 model PendingRegistration {
@@ -207,4 +210,107 @@ model ShoppingImport {
 
   @@id([customerId, key])
   @@index([createdAt])
+}
+
+enum OrderStatus {
+  CONFIRMED
+  PREPARING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  SIMULATED
+}
+
+model Discount {
+  id          String               @id @default(cuid())
+  code        String               @unique
+  percent     Int
+  active      Boolean              @default(true)
+  expiresAt   DateTime?
+  redemptions DiscountRedemption[]
+}
+
+model Order {
+  id             String               @id @default(cuid())
+  reference      String               @unique
+  customerId     String
+  customer       Customer             @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  idempotencyKey String
+  requestHash    String
+  fullName       String
+  email          String
+  mobile         String
+  street         String
+  barangay       String
+  city           String
+  region         String
+  postalCode     String
+  subtotal       Int
+  discountAmount Int
+  shipping       Int
+  total          Int
+  discountCode   String?
+  paymentStatus  PaymentStatus        @default(SIMULATED)
+  status         OrderStatus          @default(CONFIRMED)
+  createdAt      DateTime             @default(now())
+  items          OrderItem[]
+  history        OrderStatusHistory[]
+  redemption     DiscountRedemption?
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt, id])
+}
+
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  variantId   String
+  productName String
+  productSlug String
+  sku         String
+  color       String
+  size        String
+  imagePath   String?
+  imageAlt    String?
+  quantity    Int
+  unitPrice   Int
+  lineTotal   Int
+
+  @@index([orderId])
+}
+
+model DiscountRedemption {
+  id         String   @id @default(cuid())
+  discountId String
+  discount   Discount @relation(fields: [discountId], references: [id], onDelete: Restrict)
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  orderId    String   @unique
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  createdAt  DateTime @default(now())
+
+  @@unique([discountId, customerId])
+}
+
+model OrderStatusHistory {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  status    OrderStatus
+  createdAt DateTime    @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+model CheckoutAbandonment {
+  customerId String
+  key        String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([customerId, key])
 }

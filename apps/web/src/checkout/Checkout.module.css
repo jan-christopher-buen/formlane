@@ -1,0 +1,340 @@
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  padding: 1rem 3%;
+  border-bottom: 1px solid #aaa;
+}
+.sandbox {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+  font-size: clamp(0.75rem, 2vw, 1rem);
+}
+.sandbox svg {
+  flex: none;
+}
+.logo {
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: -0.06em;
+  text-decoration: none;
+}
+.page {
+  max-width: 1500px;
+  margin: auto;
+  padding: 2.5rem 3%;
+}
+.steps {
+  display: flex;
+  gap: 2rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #bbb;
+  margin-bottom: 2rem;
+}
+.current {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.6rem;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 3rem;
+  align-items: start;
+}
+.main h1 {
+  font-size: clamp(3rem, 6vw, 6.5rem);
+  letter-spacing: -0.065em;
+  line-height: 0.95;
+  margin: 0 0 1.5rem;
+}
+.main h2 {
+  font-size: 1.5rem;
+  margin: 1.5rem 0 0.75rem;
+}
+.main h1,
+.main h2 {
+  overflow-wrap: anywhere;
+}
+.fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #111;
+  background: white;
+  padding: 0.9rem;
+  font: inherit;
+  border-radius: 0;
+}
+.full {
+  grid-column: 1 / -1;
+}
+.error {
+  color: #9c1b1b;
+}
+.actions {
+  display: flex;
+  gap: 2rem;
+  align-items: center;
+  margin-top: 2rem;
+}
+.button {
+  display: block;
+  background: #000;
+  color: #fff;
+  border: 1px solid #000;
+  border-radius: 0;
+  padding: 1rem 1.5rem;
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+}
+.button:disabled {
+  background: #888;
+  border-color: #888;
+  cursor: not-allowed;
+}
+.summary {
+  background: #ededed;
+  padding: 2rem;
+  position: sticky;
+  top: 1rem;
+}
+.summary h2 {
+  font-size: 2rem;
+  margin: 0 0 1.5rem;
+}
+.items {
+  display: grid;
+  gap: 1.25rem;
+  margin-bottom: 2rem;
+}
+.item {
+  display: grid;
+  grid-template-columns: minmax(60px, 120px) 1fr auto;
+  gap: 1rem;
+  align-items: start;
+}
+.item img,
+.placeholder {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: #ddd;
+}
+.item p {
+  margin: 0.3rem 0;
+}
+.line,
+.total {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0.65rem 0;
+}
+.total {
+  border-top: 1px solid #aaa;
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  font-size: 1.6rem;
+}
+.summary .button {
+  width: 100%;
+  margin-top: 1rem;
+}
+.mobileSummary {
+  display: none;
+}
+.discount {
+  margin: 1.5rem 0;
+}
+.discount div {
+  display: flex;
+  gap: 0.5rem;
+}
+.discount input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid;
+  font: inherit;
+}
+.discount button {
+  padding: 0.7rem 1rem;
+  font: inherit;
+}
+.reviewRow {
+  border-top: 1px solid #bbb;
+  padding: 1.4rem 0;
+  display: grid;
+  grid-template-columns: 1fr 1.5fr auto;
+  gap: 1rem;
+}
+.reviewRow h2,
+.reviewRow p {
+  margin: 0;
+}
+.status {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1rem 0;
+}
+@media (max-width: 700px) {
+  .header {
+    padding: 1rem;
+  }
+  .logo {
+    font-size: 1.6rem;
+  }
+  .page {
+    padding: 1.5rem 1rem;
+  }
+  .layout {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+  .layout > * {
+    width: 100%;
+  }
+  .summary {
+    position: static;
+    padding: 1rem;
+  }
+  .mobileSummary {
+    display: block;
+  }
+  .mobileSummary summary {
+    cursor: pointer;
+    font-weight: 700;
+  }
+  .mobileSummary[open] summary {
+    margin-bottom: 1rem;
+  }
+  .desktopSummary {
+    display: none;
+  }
+  .fields {
+    grid-template-columns: 1fr;
+  }
+  .full {
+    grid-column: auto;
+  }
+  .steps {
+    gap: 1rem;
+    font-size: 0.85rem;
+  }
+  .reviewRow {
+    grid-template-columns: 1fr;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+}
+.orderCard {
+  border-top: 1px solid #bbb;
+  padding: 1.5rem 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+.orderCard h2 {
+  font-size: 1.3rem;
+  overflow-wrap: anywhere;
+}
+.previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+.previews img {
+  width: 100px;
+  height: 100px;
+  object-fit: cover;
+}
+.orderPages {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 2rem 0;
+}
+.main p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .orderCard {
+    flex-direction: column;
+  }
+  .previews {
+    justify-content: flex-start;
+  }
+  .previews img {
+    width: 72px;
+    height: 72px;
+  }
+}
+
+.secondary,
+.discount button,
+.reviewRow button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #111;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.discount div button {
+  border: 1px solid #111;
+  text-decoration: none;
+}
+.guest {
+  max-width: 800px;
+}
+.guest h1 {
+  font-size: clamp(2.5rem, 6vw, 5rem);
+  letter-spacing: -0.05em;
+}
+@media (max-width: 700px) {
+  .header {
+    gap: 0.5rem;
+  }
+  .logo {
+    font-size: clamp(1.25rem, 7vw, 1.6rem);
+  }
+}
+
+.reviewActions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+.reviewActions .secondary {
+  align-self: center;
+}

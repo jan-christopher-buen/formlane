@@ -4,7 +4,7 @@ Formlane is a fashion e-commerce application in development, designed as a portf
 
 ## Current status
 
-The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Guest shopping and an experimental customer account and synchronization implementation are included. Checkout, orders, and administration are planned. Account flows require additional end-to-end and security verification before production use.
+The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Guest shopping, customer accounts, account synchronization, sandbox checkout, and customer order history are included. Administration and production deployment remain planned. No real payments are processed.
 
 ## Stack
 
@@ -81,13 +81,13 @@ Run from the repository root:
 - `npm run db:migrate:test` validates the isolated test target and applies migrations.
 - `npm run test:integration` runs the database connectivity test using `TEST_DATABASE_URL`; see the setup instructions above.
 
-Optimized catalog and editorial photography is included. Some catalog colors do not have separate photography. See the [catalog API](docs/catalog-api.md), [requirements](docs/requirements.md) and [architecture](docs/architecture.md) for scope and design decisions.
+Optimized catalog and editorial photography is included. Some catalog colors do not have separate photography. See the [catalog API](docs/catalog-api.md), [checkout API](docs/checkout-api.md), [requirements](docs/requirements.md) and [architecture](docs/architecture.md) for scope and design decisions.
 
 ## Guest shopping
 
 Save products to a guest wishlist and add available color and size variants to the shopping bag. Guest shopping data is kept in versioned browser storage. Signed-in customers use account-scoped server storage. Clearing browser data removes it; if storage is unavailable, the storefront displays a warning. Wishlist and bag updates synchronize between tabs.
 
-The bag supports up to 50 distinct variant lines and 20 units per line; the wishlist supports up to 100 products. The API validates the current product price and available quantity without disclosing stock counts or modifying inventory. Only fully available lines contribute to the confirmed subtotal; requested quantities remain unchanged when stock is insufficient. Availability is a snapshot, not a reservation: a later checkout may require another check. Checkout, shipping charges, and payment are not yet available.
+The bag supports up to 50 distinct variant lines and 20 units per line; the wishlist supports up to 100 products. The API validates the current product price and available quantity without disclosing stock counts or modifying inventory. Only fully available lines contribute to the confirmed subtotal; requested quantities remain unchanged when stock is insufficient. Availability is a snapshot, not a reservation: checkout rechecks stock and prices. Sandbox orders deduct inventory only when committed; no real payment is taken.
 
 ## Customer accounts and device items
 
@@ -100,3 +100,9 @@ Imports use a customer-scoped idempotency key and an account version to prevent 
 Production WebP images are committed under `apps/web/public/images`. To regenerate them from the original source set, run `node apps/web/scripts/optimize-images.mjs /path/to/formlane-assets`. The source mapping is maintained in `apps/web/scripts/image-sources.json`; Sharp is a development-only dependency. The script produces responsive sizes without enlarging originals and updates the local image manifest. Original files are not required to run or build the application.
 
 For production hosting, configure the web server to serve `index.html` for storefront routes and proxy `/api` to the API.
+
+## Sandbox checkout and orders
+
+Verified customers can review their account bag, enter a delivery address, apply an eligible discount, and place a simulated order. Standard delivery is ₱120, or free for merchandise subtotals of at least ₱2,000 before discounts. WELCOME10 discounts merchandise by 10% once per customer. Prices and stock are verified by the server; an order does not collect or process payment. Customers can revisit their own order snapshots from My orders.
+
+If a submission is interrupted, checkout checks its customer-scoped key. A customer may explicitly cancel an unresolved attempt; the server records that decision before allowing a new checkout, so a delayed request cannot create an order. Personal delivery details are not stored in browser local storage.
