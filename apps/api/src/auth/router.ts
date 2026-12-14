@@ -17,6 +17,7 @@ import { registerAccountShopping } from './accountShopping.js'
 import { registerRecovery } from './recovery.js'
 import { registerProfile } from './profile.js'
 import { registerCheckout } from '../checkout/router.js'
+import { registerAdmin } from '../admin/router.js'
 
 const credentials = z
   .object({ email: emailSchema, password: z.string().max(1024) })
@@ -395,6 +396,7 @@ export function authRouter(db: PrismaClient, options: AuthOptions = {}) {
   registerProfile(router, db, session, publicCustomer)
   registerAccountShopping(router, db, session)
   registerCheckout(router, db, session)
+  registerAdmin(router, db, session)
 
   return router
 }
