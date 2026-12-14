@@ -328,3 +328,13 @@
     font-size: clamp(1.25rem, 7vw, 1.6rem);
   }
 }
+
+.reviewActions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+.reviewActions .secondary {
+  align-self: center;
+}

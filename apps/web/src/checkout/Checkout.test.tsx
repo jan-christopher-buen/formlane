@@ -193,6 +193,32 @@ it('validates delivery, applies and removes discounts, and retains entries when 
   expect(
     screen.getByRole('heading', { name: 'Review order' }),
   ).toBeInTheDocument()
+  const summary = screen.getByRole('complementary', { name: 'Order summary' })
+  const collapsedSummary = within(summary).getByText(/Order summary · ₱2,280/)
+  const placeOrder = within(summary).getByRole('button', {
+    name: 'Place test order',
+  })
+  const backToDelivery = within(summary).getByRole('button', {
+    name: 'Back to delivery',
+  })
+  expect(collapsedSummary.closest('details')).not.toHaveAttribute('open')
+  expect(
+    screen
+      .getByRole('heading', { name: 'Payment' })
+      .compareDocumentPosition(collapsedSummary) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(
+    collapsedSummary.compareDocumentPosition(placeOrder) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(
+    placeOrder.compareDocumentPosition(backToDelivery) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(
+    screen.getAllByRole('button', { name: 'Place test order' }),
+  ).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: 'Edit contact' }))
   expect(screen.getByLabelText('Street address')).toHaveValue('24 Acacia')
   expect(screen.getByLabelText('Email address')).toHaveAttribute('readonly')

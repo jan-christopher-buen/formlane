@@ -558,18 +558,6 @@ export function CheckoutPage() {
                       No real payment will be taken.
                     </p>
                   </div>
-                  <div className={styles.actions}>
-                    <button
-                      className={styles.button}
-                      disabled={busy}
-                      onClick={() => void submit()}
-                    >
-                      {busy ? 'Placing order…' : 'Place test order'}
-                    </button>
-                    <button className={styles.secondary} onClick={goDelivery}>
-                      Back to delivery
-                    </button>
-                  </div>
                 </>
               )}
             </section>
@@ -596,7 +584,20 @@ export function CheckoutPage() {
                     </button>
                   )}
                 </div>
-              ) : null}
+              ) : (
+                <div className={styles.reviewActions}>
+                  <button
+                    className={styles.button}
+                    disabled={busy}
+                    onClick={() => void submit()}
+                  >
+                    {busy ? 'Placing order…' : 'Place test order'}
+                  </button>
+                  <button className={styles.secondary} onClick={goDelivery}>
+                    Back to delivery
+                  </button>
+                </div>
+              )}
             </OrderSummary>
           </div>
         )}
