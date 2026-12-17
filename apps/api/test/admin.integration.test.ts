@@ -4,8 +4,12 @@ import { PrismaClient, type Prisma } from '@prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 import request from 'supertest'
 import { createApp } from '../src/app.js'
-import { digest, opaqueToken } from '../src/auth/security.js'
-import { recordActivity, setLocalAdminRole } from '../src/admin/activity.js'
+import { digest, hashPassword, opaqueToken } from '../src/auth/security.js'
+import {
+  listActivity,
+  recordActivity,
+  setLocalAdminRole,
+} from '../src/admin/activity.js'
 import { requireTestDatabaseUrl } from '../src/test-database-url.js'
 
 const url = requireTestDatabaseUrl(
@@ -47,6 +51,69 @@ async function isolated(
 afterAll(async () => db.$disconnect())
 
 describe('administrator foundation', () => {
+  it('invalidates all sessions only on changes and allows fresh login', async () =>
+    isolated(async (tx, client) => {
+      const password = 'A sufficiently long password'
+      const customer = await tx.customer.create({
+        data: {
+          email: `${randomUUID()}@example.test`,
+          firstName: 'Test',
+          passwordHash: await hashPassword(password),
+          verifiedAt: new Date(),
+        },
+      })
+      const app = createApp(client, {
+        baseUrl: 'http://localhost:5173',
+        mailer: { async send() {} },
+      })
+      const a = request.agent(app),
+        b = request.agent(app)
+      const csrfA = (await a.get('/api/auth/csrf')).body.csrfToken as string
+      const csrfB = (await b.get('/api/auth/csrf')).body.csrfToken as string
+      for (const [agent, csrf] of [
+        [a, csrfA],
+        [b, csrfB],
+      ] as const) {
+        expect(
+          (
+            await agent
+              .post('/api/auth/login')
+              .set('Origin', 'http://localhost:5173')
+              .set('X-CSRF-Token', csrf)
+              .send({ email: customer.email, password })
+          ).status,
+        ).toBe(200)
+      }
+      expect(await setLocalAdminRole(client, customer.email, 'CUSTOMER')).toBe(
+        'unchanged',
+      )
+      expect(
+        await tx.customerSession.count({ where: { customerId: customer.id } }),
+      ).toBe(2)
+      expect(await setLocalAdminRole(client, customer.email, 'ADMIN')).toBe(
+        'changed',
+      )
+      for (const agent of [a, b])
+        expect((await agent.get('/api/auth/session')).body.customer).toBeNull()
+      expect(
+        (
+          await a
+            .post('/api/auth/login')
+            .set('Origin', 'http://localhost:5173')
+            .set('X-CSRF-Token', csrfA)
+            .send({ email: customer.email, password })
+        ).status,
+      ).toBe(200)
+      expect((await a.get('/api/auth/admin/activity')).status).toBe(200)
+      expect(await setLocalAdminRole(client, customer.email, 'ADMIN')).toBe(
+        'unchanged',
+      )
+      expect((await a.get('/api/auth/admin/activity')).status).toBe(200)
+      expect(await setLocalAdminRole(client, customer.email, 'CUSTOMER')).toBe(
+        'changed',
+      )
+      expect((await a.get('/api/auth/admin/activity')).status).toBe(401)
+    }))
   it('enforces authentication, roles, revocation, expiry, and strict registration', async () =>
     isolated(async (tx, client) => {
       const customer = await tx.customer.create({
@@ -258,6 +325,15 @@ it('rolls back a role change if its activity record cannot be written', async ()
     },
   })
   try {
+    const session = await db.customerSession.create({
+      data: {
+        customerId: customer.id,
+        tokenHash: digest(opaqueToken()),
+        csrfHash: digest(opaqueToken()),
+        expiresAt: new Date(Date.now() + 60000),
+        idleExpiresAt: new Date(Date.now() + 60000),
+      },
+    })
     const failing = new Proxy(db, {
       get(target, key, receiver) {
         if (key === '$transaction')
@@ -289,6 +365,9 @@ it('rolls back a role change if its activity record cannot be written', async ()
     expect(
       await db.adminActivity.count({ where: { resourceId: customer.id } }),
     ).toBe(0)
+    expect(
+      await db.customerSession.findUnique({ where: { id: session.id } }),
+    ).not.toBeNull()
   } finally {
     await db.customer.delete({ where: { id: customer.id } })
   }
@@ -320,3 +399,246 @@ it('enforces append-only activity records in PostgreSQL', async () =>
       await tx.adminActivity.count({ where: { resourceId: customer.id } }),
     ).toBe(1)
   }))
+
+it('serializes concurrent login with provisioning', async () => {
+  const password = 'A sufficiently long password'
+  const customer = await db.customer.create({
+    data: {
+      email: `${randomUUID()}@example.test`,
+      firstName: 'Test',
+      passwordHash: await hashPassword(password),
+      verifiedAt: new Date(),
+    },
+  })
+  let release!: () => void, locked!: () => void, loginStarted!: () => void
+  const loginReady = new Promise<void>((resolve) => {
+    loginStarted = resolve
+  })
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const ready = new Promise<void>((resolve) => {
+    locked = resolve
+  })
+  const wrapped = new Proxy(db, {
+    get(target, key, receiver) {
+      if (key === '$transaction')
+        return (fn: (tx: Prisma.TransactionClient) => unknown) =>
+          db.$transaction(async (tx) =>
+            fn(
+              new Proxy(tx, {
+                get(inner, property, innerReceiver) {
+                  if (property === 'customerSession')
+                    return new Proxy(inner.customerSession, {
+                      get(model, method, modelReceiver) {
+                        if (method === 'deleteMany')
+                          return async (
+                            ...args: Parameters<typeof model.deleteMany>
+                          ) => {
+                            locked()
+                            await gate
+                            return model.deleteMany(...args)
+                          }
+                        return Reflect.get(model, method, modelReceiver)
+                      },
+                    })
+                  return Reflect.get(inner, property, innerReceiver)
+                },
+              }),
+            ),
+          )
+      return Reflect.get(target, key, receiver)
+    },
+  })
+  try {
+    const provision = setLocalAdminRole(wrapped, customer.email, 'ADMIN')
+    await ready
+    const loginDb = new Proxy(db, {
+      get(target, key, receiver) {
+        if (key === '$transaction')
+          return (fn: (tx: Prisma.TransactionClient) => unknown) =>
+            db.$transaction(async (tx) =>
+              fn(
+                new Proxy(tx, {
+                  get(inner, property, innerReceiver) {
+                    if (property === '$queryRaw')
+                      return (...args: Parameters<typeof tx.$queryRaw>) => {
+                        loginStarted()
+                        return tx.$queryRaw(...args)
+                      }
+                    return Reflect.get(inner, property, innerReceiver)
+                  },
+                }),
+              ),
+            )
+        return Reflect.get(target, key, receiver)
+      },
+    })
+    const app = createApp(loginDb, {
+      baseUrl: 'http://localhost:5173',
+      mailer: { async send() {} },
+    })
+    const agent = request.agent(app)
+    const csrf = (await agent.get('/api/auth/csrf')).body.csrfToken as string
+    const login = agent
+      .post('/api/auth/login')
+      .set('Origin', 'http://localhost:5173')
+      .set('X-CSRF-Token', csrf)
+      .send({ email: customer.email, password })
+      .then((response) => response)
+    await loginReady
+    release()
+    expect(await provision).toBe('changed')
+    expect((await login).status).toBe(200)
+    expect((await agent.get('/api/auth/admin/activity')).status).toBe(200)
+  } finally {
+    release()
+    await db.customer.delete({ where: { id: customer.id } })
+  }
+})
+
+it('rechecks authorization after a role change races the snapshot', async () => {
+  const customer = await db.customer.create({
+    data: {
+      email: `${randomUUID()}@example.test`,
+      firstName: 'Test',
+      passwordHash: 'unused',
+      verifiedAt: new Date(),
+      role: 'ADMIN',
+    },
+  })
+  try {
+    const session = await db.customerSession.create({
+      data: {
+        customerId: customer.id,
+        tokenHash: digest(opaqueToken()),
+        csrfHash: digest(opaqueToken()),
+        expiresAt: new Date(Date.now() + 60000),
+        idleExpiresAt: new Date(Date.now() + 60000),
+      },
+    })
+    let raced = false
+    const wrapped = new Proxy(db, {
+      get(target, key, receiver) {
+        if (key === '$transaction')
+          return (
+            fn: (tx: Prisma.TransactionClient) => unknown,
+            options: object,
+          ) =>
+            db.$transaction(
+              async (tx) =>
+                fn(
+                  new Proxy(tx, {
+                    get(inner, property, innerReceiver) {
+                      if (property === '$queryRaw')
+                        return async (
+                          ...args: Parameters<typeof tx.$queryRaw>
+                        ) => {
+                          if (!raced) {
+                            raced = true
+                            await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customer.id}`
+                            await setLocalAdminRole(
+                              db,
+                              customer.email,
+                              'CUSTOMER',
+                            )
+                          }
+                          return tx.$queryRaw(...args)
+                        }
+                      return Reflect.get(inner, property, innerReceiver)
+                    },
+                  }),
+                ),
+              options,
+            )
+        return Reflect.get(target, key, receiver)
+      },
+    })
+    expect((await listActivity(wrapped, session, 1, 20)).status).toBe(401)
+  } finally {
+    await db.customer.delete({ where: { id: customer.id } })
+  }
+})
+
+it('reads activity and count from the same snapshot when another role changes', async () => {
+  const admin = await db.customer.create({
+    data: {
+      email: `${randomUUID()}@example.test`,
+      firstName: 'Test',
+      passwordHash: 'unused',
+      verifiedAt: new Date(),
+      role: 'ADMIN',
+    },
+  })
+  const other = await db.customer.create({
+    data: {
+      email: `${randomUUID()}@example.test`,
+      firstName: 'Test',
+      passwordHash: 'unused',
+      verifiedAt: new Date(),
+    },
+  })
+  try {
+    const session = await db.customerSession.create({
+      data: {
+        customerId: admin.id,
+        tokenHash: digest(opaqueToken()),
+        csrfHash: digest(opaqueToken()),
+        expiresAt: new Date(Date.now() + 60000),
+        idleExpiresAt: new Date(Date.now() + 60000),
+      },
+    })
+    const before = await db.adminActivity.count()
+    const wrapped = new Proxy(db, {
+      get(target, key, receiver) {
+        if (key === '$transaction')
+          return (
+            fn: (tx: Prisma.TransactionClient) => unknown,
+            options: object,
+          ) =>
+            db.$transaction(
+              async (tx) =>
+                fn(
+                  new Proxy(tx, {
+                    get(inner, property, innerReceiver) {
+                      if (property === 'adminActivity')
+                        return new Proxy(inner.adminActivity, {
+                          get(model, method, modelReceiver) {
+                            if (method === 'findMany')
+                              return async (
+                                ...args: Parameters<typeof model.findMany>
+                              ) => {
+                                const rows = await model.findMany(...args)
+                                await setLocalAdminRole(
+                                  db,
+                                  other.email,
+                                  'ADMIN',
+                                )
+                                return rows
+                              }
+                            return Reflect.get(model, method, modelReceiver)
+                          },
+                        })
+                      return Reflect.get(inner, property, innerReceiver)
+                    },
+                  }),
+                ),
+              options,
+            )
+        return Reflect.get(target, key, receiver)
+      },
+    })
+    const result = await listActivity(wrapped, session, 1, 50)
+    expect(result.status).toBe(200)
+    if (result.status === 200) {
+      expect(result.pagination.total).toBe(before)
+      expect(result.data).toHaveLength(Math.min(before, 50))
+      expect(result.pagination.totalPages).toBe(Math.ceil(before / 50))
+    }
+    expect(await db.adminActivity.count()).toBe(before + 1)
+  } finally {
+    await db.customer.deleteMany({
+      where: { id: { in: [admin.id, other.id] } },
+    })
+  }
+})

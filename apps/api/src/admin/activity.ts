@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient, type CustomerRole } from '@prisma/client'
 import { z } from 'zod'
+import { authorizeAdmin } from './authorization.js'
 
 type Transaction = Prisma.TransactionClient
 export type Activity = {
@@ -65,6 +66,7 @@ export async function setLocalAdminRole(
     if (!customer?.verifiedAt) return 'not-found' as const
     if (customer.role === role) return 'unchanged' as const
     await tx.customer.update({ where: { id: found.id }, data: { role } })
+    await tx.customerSession.deleteMany({ where: { customerId: found.id } })
     await recordActivity(tx, {
       actor: { kind: 'LOCAL_PROVISIONER' },
       action: role === 'ADMIN' ? 'ADMIN_ROLE_GRANTED' : 'ADMIN_ROLE_REVOKED',
@@ -82,33 +84,48 @@ export async function listActivity(
   page: number,
   limit: number,
 ) {
-  return db.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${session.customerId} FOR UPDATE`
-    await tx.$queryRaw`SELECT id FROM "CustomerSession" WHERE id = ${session.id} FOR UPDATE`
-    const now = new Date()
-    const current = await tx.customerSession.findFirst({
-      where: {
-        id: session.id,
-        customerId: session.customerId,
-        expiresAt: { gt: now },
-        idleExpiresAt: { gt: now },
-      },
-      select: { customer: { select: { role: true, verifiedAt: true } } },
-    })
-    if (!current?.customer.verifiedAt) return { status: 401 as const }
-    if (current.customer.role !== 'ADMIN') return { status: 403 as const }
-    const [data, total] = await Promise.all([
-      tx.adminActivity.findMany({
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      tx.adminActivity.count(),
-    ])
-    return {
-      status: 200 as const,
-      data,
-      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+  // A concurrent role change can invalidate a repeatable-read row lock.
+  // Retry the entire authorization and read against a fresh snapshot.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await db.$transaction(
+        async (tx) => {
+          const status = await authorizeAdmin(tx, session)
+          if (status !== 200) return { status }
+          const data = await tx.adminActivity.findMany({
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            skip: (page - 1) * limit,
+            take: limit,
+          })
+          const total = await tx.adminActivity.count()
+          return {
+            status: 200 as const,
+            data,
+            pagination: {
+              page,
+              limit,
+              total,
+              totalPages: Math.ceil(total / limit),
+            },
+          }
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      )
+    } catch (error) {
+      const adapter =
+        error instanceof Prisma.PrismaClientKnownRequestError
+          ? (error.meta?.driverAdapterError as
+              { cause?: { originalCode?: string } } | undefined)
+          : undefined
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        (error.code !== 'P2034' &&
+          !(
+            error.code === 'P2010' && adapter?.cause?.originalCode === '40001'
+          )) ||
+        attempt >= 2
+      )
+        throw error
     }
-  })
+  }
 }
