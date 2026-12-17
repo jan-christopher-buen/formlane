@@ -122,6 +122,23 @@ const input = () => ({
   price: 12345,
 })
 describe('admin product management', () => {
+  it('protects product metadata and returns catalog choices', async () => {
+    expect(
+      (await request(app).get('/api/auth/admin/product-metadata')).status,
+    ).toBe(401)
+    expect((await c.get('/api/auth/admin/product-metadata')).status).toBe(403)
+    const response = await a.get('/api/auth/admin/product-metadata')
+    expect(response.status).toBe(200)
+    expect(response.headers['cache-control']).toBe('no-store')
+    expect(response.body.data.categories).toContainEqual({
+      id: category.id,
+      name: 'Test',
+    })
+    expect(response.body.data.productTypes).toContainEqual({
+      id: productType.id,
+      name: 'Test',
+    })
+  })
   it('authorizes, validates, preserves snapshots and enforces lifecycle and checkout eligibility', async () => {
     expect((await request(app).get('/api/auth/admin/products')).status).toBe(
       401,

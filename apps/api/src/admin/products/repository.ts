@@ -80,6 +80,7 @@ export async function listProducts(tx: Tx, q: ListQuery) {
       status: true,
       version: true,
       category: { select: { id: true, name: true } },
+      _count: { select: { variants: true } },
       images: {
         orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
         take: 1,

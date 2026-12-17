@@ -58,6 +58,19 @@ export async function write<T>(
 export async function list(db: PrismaClient, session: Session, q: ListQuery) {
   return withAdminSnapshot(db, session, (tx) => listProducts(tx, q))
 }
+export async function metadata(db: PrismaClient, session: Session) {
+  return withAdminSnapshot(db, session, async (tx) => {
+    const categories = await tx.category.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    })
+    const productTypes = await tx.productType.findMany({
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    })
+    return { data: { categories, productTypes } }
+  })
+}
 export async function detail(db: PrismaClient, session: Session, id: string) {
   return withAdminSnapshot(db, session, async (tx) => ({
     data: await tx.product.findUnique({

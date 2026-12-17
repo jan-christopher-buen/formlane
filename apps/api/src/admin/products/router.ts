@@ -63,6 +63,19 @@ export function registerProducts(
     }),
   )
   router.get(
+    '/admin/product-metadata',
+    route(async (_req, res, session) => {
+      const result = await service.metadata(db, session)
+      if (result.status !== 200) {
+        res.status(result.status).json({
+          error: result.status === 401 ? 'Please sign in.' : 'Forbidden',
+        })
+        return
+      }
+      res.set('Cache-Control', 'no-store').json(result)
+    }),
+  )
+  router.get(
     '/admin/products/:id',
     route(async (req, res, session) => {
       const id = parse(validation.productId, req.params.id, res)
