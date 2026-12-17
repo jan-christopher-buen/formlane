@@ -42,7 +42,7 @@ async function isolated(
         await test(tx, client)
         throw rollback
       },
-      { timeout: 30000 },
+      { timeout: 30000, isolationLevel: 'RepeatableRead' },
     )
   } catch (error) {
     if (error !== rollback) throw error
@@ -588,7 +588,9 @@ it('reads activity and count from the same snapshot when another role changes', 
         idleExpiresAt: new Date(Date.now() + 60000),
       },
     })
-    const before = await db.adminActivity.count()
+    const before = await db.adminActivity.count({
+      where: { resourceType: 'CUSTOMER' },
+    })
     const wrapped = new Proxy(db, {
       get(target, key, receiver) {
         if (key === '$transaction')
@@ -635,7 +637,9 @@ it('reads activity and count from the same snapshot when another role changes', 
       expect(result.data).toHaveLength(Math.min(before, 50))
       expect(result.pagination.totalPages).toBe(Math.ceil(before / 50))
     }
-    expect(await db.adminActivity.count()).toBe(before + 1)
+    expect(
+      await db.adminActivity.count({ where: { resourceType: 'CUSTOMER' } }),
+    ).toBe(before + 1)
   } finally {
     await db.customer.deleteMany({
       where: { id: { in: [admin.id, other.id] } },

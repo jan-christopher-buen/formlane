@@ -3,10 +3,12 @@ import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { listActivity } from './activity.js'
 import { dashboard, dashboardRange } from './dashboard.js'
+import { registerProducts } from './products/router.js'
 
 type Session = Prisma.CustomerSessionGetPayload<{ include: { customer: true } }>
 const pagination = z
   .object({
+    scope: z.enum(['roles', 'all']).default('roles'),
     page: z.coerce.number().int().min(1).max(10000).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(20),
   })
@@ -17,6 +19,7 @@ export function registerAdmin(
   db: PrismaClient,
   session: (req: Request) => Promise<Session | null>,
 ) {
+  registerProducts(router, db, session)
   router.get('/admin/dashboard', async (req, res) => {
     const current = await session(req)
     if (!current) {
@@ -68,6 +71,7 @@ export function registerAdmin(
       current,
       input.data.page,
       input.data.limit,
+      input.data.scope,
     )
     if (result.status !== 200) {
       res.status(result.status).json({

@@ -87,14 +87,17 @@ export async function listActivity(
   session: { id: string; customerId: string },
   page: number,
   limit: number,
+  scope: 'roles' | 'all' = 'roles',
 ) {
   return withAdminSnapshot(db, session, async (tx) => {
+    const where = scope === 'roles' ? { resourceType: 'CUSTOMER' } : {}
     const data = await tx.adminActivity.findMany({
+      where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: (page - 1) * limit,
       take: limit,
     })
-    const total = await tx.adminActivity.count()
+    const total = await tx.adminActivity.count({ where })
     return {
       data,
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
