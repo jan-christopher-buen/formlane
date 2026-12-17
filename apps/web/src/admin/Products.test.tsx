@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Products } from './Products'
 import { RequestError } from '../auth/AuthProvider'
+import { StrictMode } from 'react'
 const api = vi.fn(),
   request = vi.fn()
 vi.mock('../auth/AuthProvider', async (importOriginal) => ({
@@ -50,7 +51,11 @@ it('browses seeded products and persists status filters', async () => {
   api.mockImplementation((url: string) =>
     response(url.includes('metadata') ? metadata : listing),
   )
-  render(<Products />)
+  render(
+    <StrictMode>
+      <Products />
+    </StrictMode>,
+  )
   expect(await screen.findByText('Shirt')).toBeInTheDocument()
   expect(screen.getByText('₱1,490.50')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
@@ -110,9 +115,9 @@ it('preserves unsaved input on a stale version conflict', async () => {
     'Your edits are preserved',
   )
   expect(name).toHaveValue('Edited shirt')
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-  fireEvent.click(screen.getByRole('link', { name: '← Products' }))
-  expect(confirm).toHaveBeenCalled()
+  const event = new Event('beforeunload', { cancelable: true })
+  expect(window.dispatchEvent(event)).toBe(false)
+  expect(name).toHaveValue('Edited shirt')
 })
 it('shows an error with retry for malformed responses', async () => {
   history.replaceState({}, '', '/admin/products')
@@ -170,4 +175,135 @@ it('publishes an eligible draft and archives and restores it', async () => {
     'POST',
     'admin',
   )
+})
+
+it('requests metadata once on a new product', async () => {
+  history.replaceState({}, '', '/admin/products/new')
+  api.mockImplementation(() => response(metadata))
+  render(
+    <StrictMode>
+      <Products />
+    </StrictMode>,
+  )
+  await screen.findByLabelText('Product name')
+  expect(api).toHaveBeenCalledTimes(1)
+})
+it('keeps search focus and ignores stale responses during repeated searches', async () => {
+  history.replaceState({}, '', '/admin/products')
+  let resolveOld!: (value: unknown) => void
+  api.mockImplementation((url: string) => {
+    if (url.includes('metadata')) return response(metadata)
+    if (url.includes('q=old'))
+      return new Promise((resolve) => {
+        resolveOld = resolve
+      })
+    return response(listing)
+  })
+  render(<Products />)
+  const input = (await screen.findByLabelText(
+    'Search products',
+  )) as HTMLInputElement
+  input.focus()
+  fireEvent.change(input, { target: { value: 'old' } })
+  input.setSelectionRange(2, 2)
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      expect.stringContaining('q=old'),
+      expect.anything(),
+      'admin',
+    ),
+  )
+  expect(input).toHaveFocus()
+  expect(input.selectionStart).toBe(2)
+  fireEvent.change(input, { target: { value: 'new' } })
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      expect.stringContaining('q=new'),
+      expect.anything(),
+      'admin',
+    ),
+  )
+  expect(input).toHaveFocus()
+  resolveOld(
+    await response({
+      ...listing,
+      data: [{ ...listing.data[0], name: 'Stale product' }],
+    }),
+  )
+  await screen.findByText('Shirt')
+  expect(screen.queryByText('Stale product')).not.toBeInTheDocument()
+})
+it('retains list filters in editor links and corrects out-of-range pages', async () => {
+  history.replaceState({}, '', '/admin/products?status=DRAFT&page=3')
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? metadata
+        : {
+            ...listing,
+            pagination: {
+              page: url.includes('page=3') ? 3 : 1,
+              totalPages: 1,
+              total: 1,
+            },
+          },
+    ),
+  )
+  render(<Products />)
+  await waitFor(() => expect(location.search).toBe('?status=DRAFT'))
+  const link = await screen.findByRole('link', { name: 'Shirt' })
+  expect(link.getAttribute('href')).toContain(
+    encodeURIComponent('/admin/products?status=DRAFT'),
+  )
+  expect(screen.getByText('variants').parentElement).toHaveTextContent(
+    '0 variants',
+  )
+})
+it('does not prompt for a new-tab product view while dirty', async () => {
+  history.replaceState(
+    {},
+    '',
+    '/admin/products/seed-product-shirt/edit?returnTo=%2Fadmin%2Fproducts%3Fpage%3D2',
+  )
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? metadata
+        : { data: { ...product, status: 'ACTIVE' } },
+    ),
+  )
+  const confirmation = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  render(<Products />)
+  fireEvent.change(await screen.findByLabelText('Product name'), {
+    target: { value: 'Changed' },
+  })
+  const view = screen.getByRole('link', { name: /View product/ })
+  expect(view).toHaveAttribute('target', '_blank')
+  fireEvent.click(view)
+  expect(confirmation).not.toHaveBeenCalled()
+  expect(screen.getByRole('link', { name: '← Products' })).toHaveAttribute(
+    'href',
+    '/admin/products?page=2',
+  )
+})
+it('shows an accessible fallback when a product thumbnail fails', async () => {
+  history.replaceState({}, '', '/admin/products')
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? metadata
+        : {
+            ...listing,
+            data: [
+              {
+                ...listing.data[0],
+                images: [{ path: '/images/missing.webp', alt: 'Shirt photo' }],
+              },
+            ],
+          },
+    ),
+  )
+  render(<Products />)
+  fireEvent.error(await screen.findByAltText('Shirt photo'))
+  expect(screen.getByText('Image unavailable')).toBeInTheDocument()
 })

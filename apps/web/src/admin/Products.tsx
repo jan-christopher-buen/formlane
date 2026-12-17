@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { z } from 'zod'
 import { RequestError, useAuth } from '../auth/AuthProvider'
+import { ResponsiveImage } from '../components/ResponsiveImage'
 import { money } from './SalesChart'
 import styles from './Products.module.css'
 
@@ -69,27 +70,36 @@ type Load<T> =
   | { kind: 'ready'; data: T }
 
 function useData<T>(
-  path: string,
+  path: string | null,
   schema: z.ZodType<T>,
   retry: number,
 ): Load<T> {
   const auth = useAuth(),
     id = auth.customer!.id
-  const [state, setState] = useState<Load<T>>({ kind: 'loading' })
+  const [stored, setStored] = useState<{ path: string | null; state: Load<T> }>(
+    { path, state: { kind: 'loading' } },
+  )
   useEffect(() => {
+    if (!path) return
+    const setState = (state: Load<T>) => setStored({ path, state })
     const controller = new AbortController()
     setState({ kind: 'loading' })
-    void auth
-      .authenticatedFetch(
-        path,
-        {
-          signal: controller.signal,
-          cache: 'no-store',
-          headers: { 'X-Formlane-Account': id },
-        },
-        id,
+    void Promise.resolve()
+      .then(() =>
+        controller.signal.aborted
+          ? null
+          : auth.authenticatedFetch(
+              path,
+              {
+                signal: controller.signal,
+                cache: 'no-store',
+                headers: { 'X-Formlane-Account': id },
+              },
+              id,
+            ),
       )
       .then(async (response) => {
+        if (!response) return
         if (response.status === 403) {
           if (!controller.signal.aborted) setState({ kind: 'forbidden' })
           return
@@ -103,7 +113,7 @@ function useData<T>(
       })
     return () => controller.abort()
   }, [path, retry, id, schema, auth.authenticatedFetch])
-  return state
+  return stored.path === path ? stored.state : { kind: 'loading' }
 }
 function State({ state, retry }: { state: Load<unknown>; retry: () => void }) {
   if (state.kind === 'loading') return <p role="status">Loading products…</p>
@@ -134,10 +144,11 @@ export function Products() {
 function ProductList() {
   const [query, setQuery] = useState(location.search)
   const [retry, setRetry] = useState(0)
+  const [metaRetry, setMetaRetry] = useState(0)
   const params = new URLSearchParams(query)
   const [search, setSearch] = useState(params.get('q') ?? '')
   const data = useData(`/api/auth/admin/products${query}`, listing, retry)
-  const meta = useData('/api/auth/admin/product-metadata', metadata, retry)
+  const meta = useData('/api/auth/admin/product-metadata', metadata, metaRetry)
   const update = (changes: Record<string, string>) => {
     const next = new URLSearchParams(location.search)
     for (const [key, value] of Object.entries(changes)) {
@@ -166,17 +177,33 @@ function ProductList() {
     }, 350)
     return () => clearTimeout(timeout)
   }, [search])
-  if (data.kind !== 'ready')
-    return <State state={data} retry={() => setRetry((n) => n + 1)} />
+  useEffect(() => {
+    if (data.kind !== 'ready') return
+    const last = Math.max(1, data.data.pagination.totalPages)
+    if (data.data.pagination.page > last) {
+      const next = new URLSearchParams(location.search)
+      if (last === 1) next.delete('page')
+      else next.set('page', String(last))
+      const suffix = next.toString()
+      history.replaceState(
+        history.state,
+        '',
+        `/admin/products${suffix ? `?${suffix}` : ''}`,
+      )
+      setQuery(location.search)
+    }
+  }, [data])
   if (meta.kind !== 'ready')
-    return <State state={meta} retry={() => setRetry((n) => n + 1)} />
+    return <State state={meta} retry={() => setMetaRetry((n) => n + 1)} />
+  const editorHref = (id?: string) =>
+    `/admin/products/${id ? `${encodeURIComponent(id)}/edit` : 'new'}?returnTo=${encodeURIComponent('/admin/products' + query)}`
   return (
     <section>
       <div className={styles.heading}>
         <div>
           <h1>Products</h1>
         </div>
-        <a className={styles.primary} href="/admin/products/new">
+        <a className={styles.primary} href={editorHref()}>
           + Add product
         </a>
       </div>
@@ -235,7 +262,9 @@ function ProductList() {
           </select>
         </label>
       </div>
-      {data.data.data.length ? (
+      {data.kind !== 'ready' ? (
+        <State state={data} retry={() => setRetry((n) => n + 1)} />
+      ) : data.data.data.length ? (
         <div className={styles.productList}>
           <div className={styles.listHeader}>
             <strong>Product</strong>
@@ -248,22 +277,33 @@ function ProductList() {
             <article className={styles.productRow} key={item.id}>
               <div className={styles.thumb}>
                 {item.images[0] && (
-                  <img src={item.images[0].path} alt={item.images[0].alt} />
+                  <ResponsiveImage
+                    path={item.images[0].path}
+                    alt={item.images[0].alt}
+                    fallback={
+                      <span className={styles.imageFallback}>
+                        Image unavailable
+                      </span>
+                    }
+                  />
                 )}
               </div>
               <div className={styles.productName}>
-                <a href={`/admin/products/${encodeURIComponent(item.id)}/edit`}>
-                  {item.name}
-                </a>
+                <a href={editorHref(item.id)}>{item.name}</a>
               </div>
               <span className={styles.category}>{item.category.name}</span>
               <span className={styles.variantCount}>
                 {item._count.variants}
+                <span className={styles.mobileVariantLabel}>
+                  {' '}
+                  {item._count.variants === 1 ? 'variant' : 'variants'}
+                </span>
               </span>
               <span className={styles.price}>{money(item.price)}</span>
               <span className={styles.badge}>{item.status.toLowerCase()}</span>
               <ProductActions
                 item={item}
+                editHref={editorHref(item.id)}
                 refresh={() => setRetry((n) => n + 1)}
               />
             </article>
@@ -272,44 +312,50 @@ function ProductList() {
       ) : (
         <p>No products match these filters.</p>
       )}
-      <div className={styles.pagination}>
-        <button
-          disabled={data.data.pagination.page <= 1}
-          onClick={() =>
-            update({ page: String(data.data.pagination.page - 1) })
-          }
-        >
-          Previous
-        </button>
-        <span>
-          Page {data.data.pagination.page} of{' '}
-          {Math.max(1, data.data.pagination.totalPages)}
-        </span>
-        <button
-          disabled={
-            data.data.pagination.page >= data.data.pagination.totalPages
-          }
-          onClick={() =>
-            update({ page: String(data.data.pagination.page + 1) })
-          }
-        >
-          Next
-        </button>
-      </div>
+      {data.kind === 'ready' && (
+        <div className={styles.pagination}>
+          <button
+            disabled={data.data.pagination.page <= 1}
+            onClick={() =>
+              update({ page: String(data.data.pagination.page - 1) })
+            }
+          >
+            Previous
+          </button>
+          <span>
+            Page {data.data.pagination.page} of{' '}
+            {Math.max(1, data.data.pagination.totalPages)}
+          </span>
+          <button
+            disabled={
+              data.data.pagination.page >= data.data.pagination.totalPages
+            }
+            onClick={() =>
+              update({ page: String(data.data.pagination.page + 1) })
+            }
+          >
+            Next
+          </button>
+        </div>
+      )}
     </section>
   )
 }
 function ProductActions({
   item,
   refresh,
+  editHref,
 }: {
   item: z.infer<typeof listing>['data'][number]
+  editHref: string
   refresh: () => void
 }) {
   const auth = useAuth(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
-  const details = useRef<HTMLDetailsElement>(null)
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menuId = useId()
   const run = async () => {
     const action = item.status === 'ARCHIVED' ? 'restore' : 'archive'
     if (
@@ -339,28 +385,43 @@ function ProductActions({
     }
   }
   return (
-    <details
-      ref={details}
+    <div
       className={styles.menu}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
-          details.current!.open = false
-          details.current!.querySelector('summary')?.focus()
+          setOpen(false)
+          trigger.current?.focus()
         }
       }}
     >
-      <summary aria-label={`Actions for ${item.name}`}>Actions</summary>
-      <div>
-        <a href={`/admin/products/${encodeURIComponent(item.id)}/edit`}>Edit</a>
-        {item.status === 'ACTIVE' && (
-          <a href={`/products/${item.slug}`}>View product</a>
-        )}
-        <button type="button" disabled={busy} onClick={() => void run()}>
-          {item.status === 'ARCHIVED' ? 'Restore to draft' : 'Archive'}
-        </button>
-        {error && <p role="alert">{error}</p>}
-      </div>
-    </details>
+      <button
+        ref={trigger}
+        type="button"
+        className={styles.menuTrigger}
+        aria-label={`Actions for ${item.name}`}
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen(!open)}
+      >
+        <svg aria-hidden="true" width="22" height="6" viewBox="0 0 22 6">
+          <circle cx="3" cy="3" r="2" />
+          <circle cx="11" cy="3" r="2" />
+          <circle cx="19" cy="3" r="2" />
+        </svg>
+      </button>
+      {open && (
+        <div id={menuId}>
+          <a href={editHref}>Edit</a>
+          {item.status === 'ACTIVE' && (
+            <a href={`/products/${item.slug}`}>View product</a>
+          )}
+          <button type="button" disabled={busy} onClick={() => void run()}>
+            {item.status === 'ARCHIVED' ? 'Restore to draft' : 'Archive'}
+          </button>
+          {error && <p role="alert">{error}</p>}
+        </div>
+      )}
+    </div>
   )
 }
 const initial = {
@@ -393,24 +454,20 @@ function cents(value: string) {
 function Editor({ id }: { id?: string }) {
   const [retry, setRetry] = useState(0)
   const meta = useData('/api/auth/admin/product-metadata', metadata, retry)
-  const detail = useData<
-    z.infer<typeof detailSchema> | z.infer<typeof metadata>
-  >(
-    id
-      ? `/api/auth/admin/products/${encodeURIComponent(id)}`
-      : '/api/auth/admin/product-metadata',
-    id ? detailSchema : metadata,
+  const detail = useData(
+    id ? `/api/auth/admin/products/${encodeURIComponent(id)}` : null,
+    detailSchema,
     retry,
   )
   if (meta.kind !== 'ready')
     return <State state={meta} retry={() => setRetry((n) => n + 1)} />
-  if (detail.kind !== 'ready')
+  if (id && detail.kind !== 'ready')
     return <State state={detail} retry={() => setRetry((n) => n + 1)} />
   return (
     <EditorForm
       key={id ?? 'new'}
       initialProduct={
-        id ? (detail.data as z.infer<typeof detailSchema>).data : undefined
+        id && detail.kind === 'ready' ? detail.data.data : undefined
       }
       metadata={meta.data.data}
     />
@@ -438,6 +495,11 @@ function EditorForm({
     [errors, setErrors] = useState<Partial<Record<keyof Fields, string>>>({})
   const pending = useRef(false)
   const [notice, setNotice] = useState('')
+  const returnToParam = new URLSearchParams(location.search).get('returnTo')
+  const returnTo =
+    returnToParam && /^\/admin\/products(?:\?[^#]*)?$/.test(returnToParam)
+      ? returnToParam
+      : '/admin/products'
   const dirty = JSON.stringify(fields) !== baseline.current
   useEffect(() => {
     if (!dirty) return
@@ -445,29 +507,19 @@ function EditorForm({
       event.preventDefault()
     }
     const click = (event: MouseEvent) => {
-      const link = (event.target as Element).closest('a[href]')
       const signOut = (event.target as Element).closest(
         'button[aria-label="Sign out"]',
       )
-      if ((link || signOut) && !confirm('Discard unsaved changes?')) {
+      if (signOut && !confirm('Discard unsaved changes?')) {
         event.preventDefault()
         event.stopPropagation()
       }
     }
-    const current = location.pathname + location.search
-    const pop = (event: PopStateEvent) => {
-      if (!confirm('Discard unsaved changes?')) {
-        event.stopImmediatePropagation()
-        history.pushState(history.state, '', current)
-      }
-    }
     window.addEventListener('beforeunload', unload)
     document.addEventListener('click', click, true)
-    window.addEventListener('popstate', pop, true)
     return () => {
       window.removeEventListener('beforeunload', unload)
       document.removeEventListener('click', click, true)
-      window.removeEventListener('popstate', pop, true)
     }
   }, [dirty])
   const set = (key: keyof Fields, value: string) => {
@@ -511,7 +563,7 @@ function EditorForm({
         history.replaceState(
           null,
           '',
-          `/admin/products/${encodeURIComponent(result.data.id)}/edit`,
+          `/admin/products/${encodeURIComponent(result.data.id)}/edit${location.search}`,
         )
     } catch (e) {
       setError(
@@ -589,7 +641,7 @@ function EditorForm({
     <section>
       <div className={styles.heading}>
         <div>
-          <a href="/admin/products">← Products</a>
+          <a href={returnTo}>← Products</a>
           <h1>{saved ? 'Edit product' : 'Add product'}</h1>
         </div>
         <div className={styles.headingActions}>
@@ -658,7 +710,16 @@ function EditorForm({
                 {saved?.images.length ? (
                   <div className={styles.images}>
                     {saved.images.map((i, index) => (
-                      <img key={i.id ?? index} src={i.path} alt={i.alt} />
+                      <ResponsiveImage
+                        key={i.id ?? index}
+                        path={i.path}
+                        alt={i.alt}
+                        fallback={
+                          <span className={styles.imageFallback}>
+                            Image unavailable
+                          </span>
+                        }
+                      />
                     ))}
                   </div>
                 ) : (
