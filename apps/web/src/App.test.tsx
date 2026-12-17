@@ -369,10 +369,84 @@ it('shows uploaded gallery photos and their descriptive alt text', async () => {
     ),
   )
   await renderGuest()
-  expect(await screen.findByAltText('Front view')).toHaveAttribute(
-    'srcset',
-    expect.stringContaining('/800.webp 1x'),
-  )
+  const detailImage = await screen.findByAltText('Detail view')
+  expect(detailImage).not.toHaveAttribute('srcset')
+  fireEvent.error(detailImage)
+  expect(screen.getByText('Image coming soon')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'View 2' }))
-  expect(screen.getByAltText('Detail view')).toBeInTheDocument()
+  expect(screen.getByAltText('Front view')).toBeInTheDocument()
+})
+
+it('prefers matching color photos and never substitutes another color when none match', async () => {
+  window.history.replaceState({}, '', '/products/cotton-shirt')
+  const sand = { name: 'Sand', slug: 'sand', hex: '#cccccc' }
+  const uploaded = {
+    ...detail,
+    colors: [color, sand],
+    images: [
+      {
+        path: `/api/product-images/${'a'.repeat(48)}/1600.webp`,
+        alt: 'Generic photo',
+        color: null,
+      },
+      {
+        path: `/api/product-images/${'b'.repeat(48)}/1600.webp`,
+        alt: 'Ink photo',
+        color: 'ink',
+      },
+    ],
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: async () =>
+          url.includes('/products/cotton-shirt') ? { data: uploaded } : listing,
+      }),
+    ),
+  )
+  await renderGuest()
+  expect(await screen.findByAltText('Ink photo')).toBeInTheDocument()
+  expect(
+    screen.queryByText('Photography may show a different color.'),
+  ).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Sand' }))
+  expect(screen.getByAltText('Generic photo')).toBeInTheDocument()
+  expect(
+    screen.getByText('Photography may show a different color.'),
+  ).toBeInTheDocument()
+})
+
+it('shows an empty state when only a different color has photography', async () => {
+  window.history.replaceState({}, '', '/products/cotton-shirt')
+  const sand = { name: 'Sand', slug: 'sand', hex: '#cccccc' }
+  const uploaded = {
+    ...detail,
+    colors: [color, sand],
+    images: [
+      {
+        path: `/api/product-images/${'a'.repeat(48)}/1600.webp`,
+        alt: 'Ink photo',
+        color: 'ink',
+      },
+    ],
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: async () =>
+          url.includes('/products/cotton-shirt') ? { data: uploaded } : listing,
+      }),
+    ),
+  )
+  await renderGuest()
+  expect(await screen.findByAltText('Ink photo')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Sand' }))
+  expect(screen.queryByAltText('Ink photo')).not.toBeInTheDocument()
+  expect(
+    screen.getByText('No photography is available for this color.'),
+  ).toBeInTheDocument()
 })

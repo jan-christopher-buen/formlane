@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { uploadedSources } from '../imageSources'
+import { ResponsiveImage } from '../components/ResponsiveImage'
 import { price, type Detail } from '../api'
 import { useResource } from '../hooks/useResource'
 import { updateMetadata } from '../metadata'
@@ -21,7 +21,6 @@ export function ProductPage({ slug }: { slug: string }) {
   const [color, setColor] = useState('')
   const [size, setSize] = useState('')
   const [photo, setPhoto] = useState(0)
-  const [imageError, setImageError] = useState(false)
   useEffect(() => {
     updateMetadata(
       state.status === 'ready'
@@ -46,28 +45,34 @@ export function ProductPage({ slug }: { slug: string }) {
             (v) => v.color.slug === selectedColor && v.size.code === size,
           )
           const base = `/images/products/${product.slug}`
-          const photos = product.images.filter(
-            (item) => !item.color || item.color === selectedColor,
+          const matching = product.images.filter(
+            (item) => item.color === selectedColor && item.color !== null,
           )
-          const current = photos[photo] || photos[0] || product.images[0]
+          const generic = product.images.filter((item) => !item.color)
+          const photos = [...matching, ...generic]
+          const current = photos[photo] || photos[0]
           const mainImage = current?.path
           const hasModel =
-            photos.length <= 1 &&
+            matching.length === 0 &&
+            photos.length === 1 &&
             Boolean(productImages[product.slug]) &&
-            product.images[0]?.path === `${base}/main.webp`
+            mainImage === `${base}/main.webp`
+          const imagePath = photo && hasModel ? `${base}/model.webp` : mainImage
           return (
             <>
               <div
                 className={`${styles.gallery} ${photo && hasModel ? styles.galleryModel : ''}`}
               >
-                {mainImage && !imageError ? (
-                  <img
-                    src={photo && hasModel ? `${base}/model.webp` : mainImage}
+                {imagePath ? (
+                  <ResponsiveImage
+                    key={imagePath}
+                    path={imagePath}
+                    fallback={<p>Image coming soon</p>}
                     srcSet={
                       Object.hasOwn(productImages, product.slug) &&
                       mainImage === `${base}/main.webp`
                         ? `${base}/${photo && hasModel ? 'model' : 'main'}-400.webp 400w, ${base}/${photo && hasModel ? 'model' : 'main'}-800.webp 800w`
-                        : uploadedSources(mainImage)
+                        : undefined
                     }
                     sizes="(max-width: 700px) 100vw, 50vw"
                     alt={
@@ -77,9 +82,8 @@ export function ProductPage({ slug }: { slug: string }) {
                           : product.name
                         : (current?.alt ?? product.name)
                     }
-                    onError={() => setImageError(true)}
-                    width={uploadedSources(mainImage) ? undefined : 800}
-                    height={uploadedSources(mainImage) ? undefined : 800}
+                    width={800}
+                    height={800}
                   />
                 ) : (
                   <p>Image coming soon</p>
@@ -89,7 +93,6 @@ export function ProductPage({ slug }: { slug: string }) {
                     aria-pressed={photo === 0}
                     onClick={() => {
                       setPhoto(0)
-                      setImageError(false)
                     }}
                   >
                     Product view
@@ -101,7 +104,6 @@ export function ProductPage({ slug }: { slug: string }) {
                         aria-pressed={photo === index + 1}
                         onClick={() => {
                           setPhoto(index + 1)
-                          setImageError(false)
                         }}
                       >
                         View {index + 2}
@@ -112,7 +114,6 @@ export function ProductPage({ slug }: { slug: string }) {
                       aria-pressed={photo === 1}
                       onClick={() => {
                         setPhoto(1)
-                        setImageError(false)
                       }}
                     >
                       Model view
@@ -128,9 +129,15 @@ export function ProductPage({ slug }: { slug: string }) {
                 <WishlistButton slug={product.slug} name={product.name} />
                 <p className={styles.price}>{price(product.price)}</p>
                 <p>{product.description}</p>
-                <p className={styles.photoNote}>
-                  Photography shows one color; available colors may vary.
-                </p>
+                {!current ? (
+                  <p className={styles.photoNote}>
+                    No photography is available for this color.
+                  </p>
+                ) : !current.color ? (
+                  <p className={styles.photoNote}>
+                    Photography may show a different color.
+                  </p>
+                ) : null}
                 <fieldset>
                   <legend>Color</legend>
                   <div className={styles.options}>
@@ -145,7 +152,6 @@ export function ProductPage({ slug }: { slug: string }) {
                         onClick={() => {
                           setColor(c.slug)
                           setPhoto(0)
-                          setImageError(false)
                           setSize('')
                         }}
                       >
