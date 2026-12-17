@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { uploadedSources } from '../imageSources'
+import { ResponsiveImage } from '../components/ResponsiveImage'
 import styles from './Checkout.module.css'
 
 export function CheckoutImage({
@@ -11,24 +10,23 @@ export function CheckoutImage({
   alt: string | null
   size: number
 }) {
-  const [failed, setFailed] = useState(false)
-  if (!path || failed)
-    return (
-      <div
-        className={styles.placeholder}
-        role="img"
-        aria-label="Image unavailable"
-      />
-    )
+  const fallback = (
+    <div
+      className={styles.placeholder}
+      role="img"
+      aria-label="Image unavailable"
+    />
+  )
+  if (!path) return fallback
   return (
-    <img
-      src={path}
-      srcSet={uploadedSources(path)}
+    <ResponsiveImage
+      key={path}
+      path={path}
+      fallback={fallback}
       alt={alt ?? ''}
-      width={uploadedSources(path) ? undefined : size}
-      height={uploadedSources(path) ? undefined : size}
+      width={size}
+      height={size}
       loading="lazy"
-      onError={() => setFailed(true)}
     />
   )
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { uploadedSources } from '../imageSources'
+import { ResponsiveImage } from './ResponsiveImage'
 import { price, type Product } from '../api'
 import styles from '../App.module.css'
 import imageManifest from '../image-manifest.json'
@@ -8,7 +8,6 @@ const productImages: Record<string, boolean> = imageManifest
 
 function ProductCard({ product }: { product: Product }) {
   const [hovered, setHovered] = useState(false)
-  const [imageFailed, setImageFailed] = useState(false)
   const base = `/images/products/${product.slug}`
   const hasLocalImages =
     Object.hasOwn(productImages, product.slug) &&
@@ -22,21 +21,22 @@ function ProductCard({ product }: { product: Product }) {
         onFocus={() => setHovered(true)}
       >
         <div className={styles.cardImage}>
-          {product.image && !imageFailed ? (
+          {product.image ? (
             <>
-              <img
-                src={product.image.path}
+              <ResponsiveImage
+                key={product.image.path}
+                path={product.image.path}
+                fallback={<span>Image coming soon</span>}
                 srcSet={
                   hasLocalImages
                     ? `${base}/main-400.webp 400w, ${base}/main-800.webp 800w`
-                    : uploadedSources(product.image.path)
+                    : undefined
                 }
                 sizes="(max-width: 700px) 50vw, 25vw"
                 alt=""
-                width={uploadedSources(product.image.path) ? undefined : 800}
-                height={uploadedSources(product.image.path) ? undefined : 800}
+                width={800}
+                height={800}
                 loading="lazy"
-                onError={() => setImageFailed(true)}
               />
               {hovered && hasLocalImages && productImages[product.slug] && (
                 <img
