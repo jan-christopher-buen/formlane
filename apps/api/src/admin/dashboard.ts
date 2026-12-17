@@ -11,13 +11,22 @@ function parseDay(value: string) {
     ? null
     : date
 }
-export function dashboardRange(from?: string, to?: string, now = new Date()) {
+export function dashboardRange(
+  from?: string,
+  to?: string,
+  now = new Date(),
+  preset?: '7' | '30',
+) {
+  if (preset && (from !== undefined || to !== undefined)) return null
   const today = new Date(now.getTime() + 8 * 3600000).toISOString().slice(0, 10)
   const end = to ?? today
   const endDay = parseDay(end)
   if (!endDay || !!from !== !!to) return null
   const start =
-    from ?? new Date(endDay.getTime() - 6 * dayMs).toISOString().slice(0, 10)
+    from ??
+    new Date(endDay.getTime() - (preset === '30' ? 29 : 6) * dayMs)
+      .toISOString()
+      .slice(0, 10)
   const startDay = parseDay(start)
   if (
     !startDay ||

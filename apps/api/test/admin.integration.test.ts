@@ -767,6 +767,11 @@ it('calculates Manila day totals, excludes cancelled orders, and rejects unautho
           .set('Cookie', `formlane_session=${customerToken}`)
       ).status,
     ).toBe(403)
+    const preset = await request(app)
+      .get('/api/auth/admin/dashboard?preset=30')
+      .set('Cookie', `formlane_session=${token}`)
+    expect(preset.status).toBe(200)
+    expect(preset.body.daily).toHaveLength(30)
     const result = await request(app)
       .get(path)
       .set('Cookie', `formlane_session=${token}`)
@@ -800,6 +805,8 @@ it('calculates Manila day totals, excludes cancelled orders, and rejects unautho
       'from=2025-01-01&to=2026-01-02',
       'from=2026-01-02',
       'from=2026-01-03&to=2026-01-02',
+      'preset=30&from=2026-01-02&to=2026-01-02',
+      'preset=7&from=2026-01-02&to=2026-01-02',
     ])
       expect(
         (

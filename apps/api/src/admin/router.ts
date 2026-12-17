@@ -27,12 +27,17 @@ export function registerAdmin(
       .object({
         from: z.string().optional(),
         to: z.string().optional(),
-        preset: z.enum(['30']).optional(),
+        preset: z.enum(['7', '30']).optional(),
       })
       .strict()
       .safeParse(req.query)
     const range = input.success
-      ? dashboardRange(input.data.from, input.data.to)
+      ? dashboardRange(
+          input.data.from,
+          input.data.to,
+          undefined,
+          input.data.preset,
+        )
       : null
     if (!range) {
       res.status(400).json({ error: 'Invalid date range.' })
