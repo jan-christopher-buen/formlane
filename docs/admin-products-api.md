@@ -24,3 +24,5 @@ GROUP BY 1 HAVING count(*) > 1;
 ```
 
 Resolve collisions without losing historical order snapshots before migrating. This repository does not define a production backup procedure. The migrations were exercised only on an isolated empty test database; do not apply them to a shared or live database without the appropriate backup and change process.
+
+Catalog identifiers accept generated CUIDs and bounded deterministic seed IDs for the appropriate entity (product, variant, category, type, color or size). Administrator actor IDs remain CUIDs. Existing identifiers and references are preserved.

@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { z } from 'zod'
+import { productId, variantId } from './ids.js'
 const event = z
   .object({
     actorId: z.string().cuid(),
@@ -13,9 +14,16 @@ const event = z
       'VARIANT_UPDATED',
     ]),
     resourceType: z.enum(['PRODUCT', 'VARIANT']),
-    resourceId: z.string().cuid(),
+    resourceId: z.union([productId, variantId]),
   })
   .strict()
+  .refine((item) =>
+    item.resourceType === 'PRODUCT'
+      ? productId.safeParse(item.resourceId).success &&
+        item.action.startsWith('PRODUCT_')
+      : variantId.safeParse(item.resourceId).success &&
+        item.action.startsWith('VARIANT_'),
+  )
 export async function recordProductActivity(
   tx: Prisma.TransactionClient,
   input: z.infer<typeof event>,

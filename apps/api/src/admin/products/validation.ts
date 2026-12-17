@@ -1,5 +1,6 @@
 import { z } from 'zod'
-const id = z.string().cuid()
+import { categoryId, colorId, productTypeId, sizeId } from './ids.js'
+export { productId, variantId } from './ids.js'
 const version = z.number().int().min(1).max(2147483646)
 const text = (max: number) => z.string().trim().max(max)
 const images = z
@@ -11,7 +12,7 @@ const images = z
           .max(500)
           .regex(/^\/images\/[a-zA-Z0-9/_-]+\.[a-zA-Z0-9]+$/),
         alt: text(200).min(1),
-        colorId: id.nullable().optional(),
+        colorId: colorId.nullable().optional(),
       })
       .strict(),
   )
@@ -22,8 +23,8 @@ const fields = {
   materials: text(2000),
   careInstructions: text(2000),
   price: z.number().int().min(1).max(2147483647),
-  categoryId: id,
-  productTypeId: id,
+  categoryId,
+  productTypeId,
   images,
 }
 export const createProduct = z
@@ -52,8 +53,8 @@ export const createVariant = z
   .object({
     productVersion: version,
     sku,
-    colorId: id,
-    sizeId: id,
+    colorId,
+    sizeId,
     active: z.boolean().default(true),
   })
   .strict()
@@ -62,16 +63,15 @@ export const editVariant = z
     productVersion: version,
     version,
     sku: sku.optional(),
-    colorId: id.optional(),
-    sizeId: id.optional(),
+    colorId: colorId.optional(),
+    sizeId: sizeId.optional(),
     active: z.boolean().optional(),
   })
   .strict()
-export const productId = id
 export const listQuery = z
   .object({
     q: text(100).min(1).optional(),
-    category: id.optional(),
+    category: categoryId.optional(),
     status: z.enum(['DRAFT', 'ACTIVE', 'ARCHIVED']).optional(),
     sort: z
       .enum(['newest', 'name_asc', 'price_asc', 'price_desc'])

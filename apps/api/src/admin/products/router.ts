@@ -129,7 +129,7 @@ export function registerProducts(
     route(async (req, res, session) => {
       const id = parse(validation.productId, req.params.id, res)
       if (!id) return
-      const variantId = parse(validation.productId, req.params.variantId, res)
+      const variantId = parse(validation.variantId, req.params.variantId, res)
       if (!variantId) return
       const input = parse(validation.editVariant, req.body, res)
       if (!input) return
