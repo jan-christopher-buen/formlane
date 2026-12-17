@@ -3,6 +3,7 @@ import { useAuth } from '../auth/AuthProvider'
 import styles from './Admin.module.css'
 import { money, SalesChart } from './SalesChart'
 import { Icon } from './Icons'
+import { Products } from './Products'
 
 import {
   activitySchema,
@@ -13,7 +14,7 @@ import {
 
 const navigation = [
   ['Dashboard', '/admin'],
-  ['Products', ''],
+  ['Products', '/admin/products'],
   ['Inventory', ''],
   ['Orders', ''],
   ['Discounts', ''],
@@ -67,6 +68,7 @@ export function Admin() {
     drawerRef = useRef<HTMLElement>(null)
   const lastUrl = useRef(url)
   const activity = url.split('?')[0] === '/admin/activity'
+  const products = url.split('?')[0]?.startsWith('/admin/products') ?? false
   const navigate = useCallback((next: string) => {
     if (lastUrl.current === next) return
     lastUrl.current = next
@@ -86,6 +88,7 @@ export function Admin() {
     return () => removeEventListener('popstate', pop)
   }, [])
   useEffect(() => {
+    if (products) return
     const controller = new AbortController()
     setState({ kind: 'loading' })
     const query = url.includes('?') ? url.slice(url.indexOf('?')) : ''
@@ -124,7 +127,7 @@ export function Admin() {
         if (!controller.signal.aborted) setState({ kind: 'error' })
       })
     return () => controller.abort()
-  }, [url, retry, id, activity, auth.authenticatedFetch])
+  }, [url, retry, id, activity, products, auth.authenticatedFetch])
   useEffect(() => {
     if (!drawer) return
     const previous = document.body.style.overflow
@@ -180,7 +183,13 @@ export function Admin() {
               data-tooltip={label}
               href={href}
               aria-current={
-                (activity ? href === '/admin/activity' : href === '/admin')
+                (
+                  products
+                    ? href === '/admin/products'
+                    : activity
+                      ? href === '/admin/activity'
+                      : href === '/admin'
+                )
                   ? 'page'
                   : undefined
               }
@@ -282,7 +291,9 @@ export function Admin() {
           <span>{auth.customer!.firstName}</span>
         </header>
         <main className={styles.content} id="main">
-          {state.kind === 'loading' ? (
+          {products ? (
+            <Products key={id} />
+          ) : state.kind === 'loading' ? (
             <p role="status">Loading admin data…</p>
           ) : state.kind === 'forbidden' ? (
             <div>

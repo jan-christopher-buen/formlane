@@ -1,0 +1,824 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { z } from 'zod'
+import { RequestError, useAuth } from '../auth/AuthProvider'
+import { money } from './SalesChart'
+import styles from './Products.module.css'
+
+const option = z.object({ id: z.string(), name: z.string() })
+const metadata = z.object({
+  data: z.object({
+    categories: z.array(option),
+    productTypes: z.array(option),
+  }),
+})
+const image = z.object({
+  id: z.string().optional(),
+  path: z.string(),
+  alt: z.string(),
+})
+const status = z.enum(['ACTIVE', 'DRAFT', 'ARCHIVED'])
+const product = z.object({
+  id: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  description: z.string(),
+  materials: z.string(),
+  careInstructions: z.string(),
+  price: z.number().int().positive(),
+  version: z.number().int().positive(),
+  status,
+  category: option.extend({ active: z.boolean() }),
+  productType: option,
+  images: z.array(image),
+  variants: z.array(
+    z.object({
+      id: z.string(),
+      active: z.boolean(),
+      sku: z.string(),
+      color: option,
+      size: z.object({ name: z.string() }),
+    }),
+  ),
+})
+const listing = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      slug: z.string(),
+      price: z.number().int(),
+      version: z.number().int(),
+      status,
+      category: option,
+      images: z.array(image),
+      _count: z.object({ variants: z.number().int().nonnegative() }),
+    }),
+  ),
+  pagination: z.object({
+    page: z.number().int(),
+    totalPages: z.number().int(),
+    total: z.number().int(),
+  }),
+})
+type Product = z.infer<typeof product>
+type Metadata = z.infer<typeof metadata>['data']
+type Load<T> =
+  | { kind: 'loading' }
+  | { kind: 'error' }
+  | { kind: 'forbidden' }
+  | { kind: 'ready'; data: T }
+
+function useData<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  retry: number,
+): Load<T> {
+  const auth = useAuth(),
+    id = auth.customer!.id
+  const [state, setState] = useState<Load<T>>({ kind: 'loading' })
+  useEffect(() => {
+    const controller = new AbortController()
+    setState({ kind: 'loading' })
+    void auth
+      .authenticatedFetch(
+        path,
+        {
+          signal: controller.signal,
+          cache: 'no-store',
+          headers: { 'X-Formlane-Account': id },
+        },
+        id,
+      )
+      .then(async (response) => {
+        if (response.status === 403) {
+          if (!controller.signal.aborted) setState({ kind: 'forbidden' })
+          return
+        }
+        if (!response.ok) throw new Error('Request failed')
+        const data = schema.parse(await response.json())
+        if (!controller.signal.aborted) setState({ kind: 'ready', data })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setState({ kind: 'error' })
+      })
+    return () => controller.abort()
+  }, [path, retry, id, schema, auth.authenticatedFetch])
+  return state
+}
+function State({ state, retry }: { state: Load<unknown>; retry: () => void }) {
+  if (state.kind === 'loading') return <p role="status">Loading products…</p>
+  if (state.kind === 'forbidden')
+    return (
+      <div role="alert">
+        <h1>Access denied</h1>
+        <p>Administrator access is required.</p>
+      </div>
+    )
+  return (
+    <div role="alert">
+      <h1>Unable to load products</h1>
+      <p>Please try again.</p>
+      <button onClick={retry}>Retry</button>
+    </div>
+  )
+}
+export function Products() {
+  const path = location.pathname
+  const match = /^\/admin\/products\/([^/]+)\/edit$/.exec(path)
+  return match || path === '/admin/products/new' ? (
+    <Editor key={path} id={match?.[1]} />
+  ) : (
+    <ProductList />
+  )
+}
+function ProductList() {
+  const [query, setQuery] = useState(location.search)
+  const [retry, setRetry] = useState(0)
+  const params = new URLSearchParams(query)
+  const [search, setSearch] = useState(params.get('q') ?? '')
+  const data = useData(`/api/auth/admin/products${query}`, listing, retry)
+  const meta = useData('/api/auth/admin/product-metadata', metadata, retry)
+  const update = (changes: Record<string, string>) => {
+    const next = new URLSearchParams(location.search)
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    const search = next.toString(),
+      url = `/admin/products${search ? `?${search}` : ''}`
+    if (url !== location.pathname + location.search) {
+      history.pushState(null, '', url)
+      setQuery(location.search)
+    }
+  }
+  useEffect(() => {
+    const pop = () => {
+      setQuery(location.search)
+      setSearch(new URLSearchParams(location.search).get('q') ?? '')
+    }
+    addEventListener('popstate', pop)
+    return () => removeEventListener('popstate', pop)
+  }, [])
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      if (search !== (new URLSearchParams(location.search).get('q') ?? ''))
+        update({ q: search.trim(), page: '' })
+    }, 350)
+    return () => clearTimeout(timeout)
+  }, [search])
+  if (data.kind !== 'ready')
+    return <State state={data} retry={() => setRetry((n) => n + 1)} />
+  if (meta.kind !== 'ready')
+    return <State state={meta} retry={() => setRetry((n) => n + 1)} />
+  return (
+    <section>
+      <div className={styles.heading}>
+        <div>
+          <h1>Products</h1>
+        </div>
+        <a className={styles.primary} href="/admin/products/new">
+          + Add product
+        </a>
+      </div>
+      <nav className={styles.tabs} aria-label="Product status">
+        {[
+          ['All products', ''],
+          ['Active', 'ACTIVE'],
+          ['Draft', 'DRAFT'],
+          ['Archived', 'ARCHIVED'],
+        ].map(([label, value = '']) => (
+          <button
+            key={label}
+            aria-current={
+              (params.get('status') ?? '') === value ? 'page' : undefined
+            }
+            onClick={() => update({ status: value, page: '' })}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className={styles.filters}>
+        <label>
+          Search products
+          <input
+            value={search}
+            maxLength={100}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search products"
+          />
+        </label>
+        <label>
+          Category
+          <select
+            value={params.get('category') ?? ''}
+            onChange={(e) => update({ category: e.target.value, page: '' })}
+          >
+            <option value="">All categories</option>
+            {meta.data.data.categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Sort by
+          <select
+            value={params.get('sort') ?? 'newest'}
+            onChange={(e) => update({ sort: e.target.value, page: '' })}
+          >
+            <option value="newest">Newest</option>
+            <option value="name_asc">Name</option>
+            <option value="price_asc">Price: low to high</option>
+            <option value="price_desc">Price: high to low</option>
+          </select>
+        </label>
+      </div>
+      {data.data.data.length ? (
+        <div className={styles.productList}>
+          <div className={styles.listHeader}>
+            <strong>Product</strong>
+            <strong>Category</strong>
+            <strong>Variants</strong>
+            <strong>Price</strong>
+            <strong>Status</strong>
+          </div>
+          {data.data.data.map((item) => (
+            <article className={styles.productRow} key={item.id}>
+              <div className={styles.thumb}>
+                {item.images[0] && (
+                  <img src={item.images[0].path} alt={item.images[0].alt} />
+                )}
+              </div>
+              <div className={styles.productName}>
+                <a href={`/admin/products/${encodeURIComponent(item.id)}/edit`}>
+                  {item.name}
+                </a>
+              </div>
+              <span className={styles.category}>{item.category.name}</span>
+              <span className={styles.variantCount}>
+                {item._count.variants}
+              </span>
+              <span className={styles.price}>{money(item.price)}</span>
+              <span className={styles.badge}>{item.status.toLowerCase()}</span>
+              <ProductActions
+                item={item}
+                refresh={() => setRetry((n) => n + 1)}
+              />
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p>No products match these filters.</p>
+      )}
+      <div className={styles.pagination}>
+        <button
+          disabled={data.data.pagination.page <= 1}
+          onClick={() =>
+            update({ page: String(data.data.pagination.page - 1) })
+          }
+        >
+          Previous
+        </button>
+        <span>
+          Page {data.data.pagination.page} of{' '}
+          {Math.max(1, data.data.pagination.totalPages)}
+        </span>
+        <button
+          disabled={
+            data.data.pagination.page >= data.data.pagination.totalPages
+          }
+          onClick={() =>
+            update({ page: String(data.data.pagination.page + 1) })
+          }
+        >
+          Next
+        </button>
+      </div>
+    </section>
+  )
+}
+function ProductActions({
+  item,
+  refresh,
+}: {
+  item: z.infer<typeof listing>['data'][number]
+  refresh: () => void
+}) {
+  const auth = useAuth(),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('')
+  const details = useRef<HTMLDetailsElement>(null)
+  const run = async () => {
+    const action = item.status === 'ARCHIVED' ? 'restore' : 'archive'
+    if (
+      busy ||
+      (action === 'archive' &&
+        !confirm(
+          'Archive this product? It will no longer be available in the store.',
+        ))
+    )
+      return
+    setBusy(true)
+    setError('')
+    try {
+      z.object({ data: product }).parse(
+        await auth.request(
+          `/admin/products/${item.id}/${action}`,
+          { version: item.version },
+          'POST',
+          auth.customer!.id,
+        ),
+      )
+      refresh()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update product.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <details
+      ref={details}
+      className={styles.menu}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          details.current!.open = false
+          details.current!.querySelector('summary')?.focus()
+        }
+      }}
+    >
+      <summary aria-label={`Actions for ${item.name}`}>Actions</summary>
+      <div>
+        <a href={`/admin/products/${encodeURIComponent(item.id)}/edit`}>Edit</a>
+        {item.status === 'ACTIVE' && (
+          <a href={`/products/${item.slug}`}>View product</a>
+        )}
+        <button type="button" disabled={busy} onClick={() => void run()}>
+          {item.status === 'ARCHIVED' ? 'Restore to draft' : 'Archive'}
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    </details>
+  )
+}
+const initial = {
+  name: '',
+  description: '',
+  materials: '',
+  careInstructions: '',
+  price: '',
+  categoryId: '',
+  productTypeId: '',
+}
+type Fields = typeof initial
+function toFields(p: Product): Fields {
+  return {
+    name: p.name,
+    description: p.description,
+    materials: p.materials,
+    careInstructions: p.careInstructions,
+    price: `${Math.floor(p.price / 100)}.${String(p.price % 100).padStart(2, '0')}`,
+    categoryId: p.category.id,
+    productTypeId: p.productType.id,
+  }
+}
+function cents(value: string) {
+  if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(value)) return null
+  const [whole, fraction = ''] = value.split('.')
+  const result = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
+  return result > 0 && result <= 2147483647 ? result : null
+}
+function Editor({ id }: { id?: string }) {
+  const [retry, setRetry] = useState(0)
+  const meta = useData('/api/auth/admin/product-metadata', metadata, retry)
+  const detail = useData<
+    z.infer<typeof detailSchema> | z.infer<typeof metadata>
+  >(
+    id
+      ? `/api/auth/admin/products/${encodeURIComponent(id)}`
+      : '/api/auth/admin/product-metadata',
+    id ? detailSchema : metadata,
+    retry,
+  )
+  if (meta.kind !== 'ready')
+    return <State state={meta} retry={() => setRetry((n) => n + 1)} />
+  if (detail.kind !== 'ready')
+    return <State state={detail} retry={() => setRetry((n) => n + 1)} />
+  return (
+    <EditorForm
+      key={id ?? 'new'}
+      initialProduct={
+        id ? (detail.data as z.infer<typeof detailSchema>).data : undefined
+      }
+      metadata={meta.data.data}
+    />
+  )
+}
+const detailSchema = z.object({ data: product })
+function EditorForm({
+  initialProduct,
+  metadata: meta,
+}: {
+  initialProduct?: Product
+  metadata: Metadata
+}) {
+  const auth = useAuth(),
+    accountId = auth.customer!.id
+  const [saved, setSaved] = useState(initialProduct),
+    [fields, setFields] = useState<Fields>(() =>
+      initialProduct ? toFields(initialProduct) : initial,
+    )
+  const baseline = useRef(
+      JSON.stringify(initialProduct ? toFields(initialProduct) : initial),
+    ),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false),
+    [errors, setErrors] = useState<Partial<Record<keyof Fields, string>>>({})
+  const pending = useRef(false)
+  const [notice, setNotice] = useState('')
+  const dirty = JSON.stringify(fields) !== baseline.current
+  useEffect(() => {
+    if (!dirty) return
+    const unload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+    }
+    const click = (event: MouseEvent) => {
+      const link = (event.target as Element).closest('a[href]')
+      const signOut = (event.target as Element).closest(
+        'button[aria-label="Sign out"]',
+      )
+      if ((link || signOut) && !confirm('Discard unsaved changes?')) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    const current = location.pathname + location.search
+    const pop = (event: PopStateEvent) => {
+      if (!confirm('Discard unsaved changes?')) {
+        event.stopImmediatePropagation()
+        history.pushState(history.state, '', current)
+      }
+    }
+    window.addEventListener('beforeunload', unload)
+    document.addEventListener('click', click, true)
+    window.addEventListener('popstate', pop, true)
+    return () => {
+      window.removeEventListener('beforeunload', unload)
+      document.removeEventListener('click', click, true)
+      window.removeEventListener('popstate', pop, true)
+    }
+  }, [dirty])
+  const set = (key: keyof Fields, value: string) => {
+    setFields((old) => ({ ...old, [key]: value }))
+    setErrors((old) => ({ ...old, [key]: undefined }))
+  }
+  const save = async (event: FormEvent) => {
+    event.preventDefault()
+    if (pending.current) return
+    const next: typeof errors = {}
+    const price = cents(fields.price)
+    if (!fields.name.trim()) next.name = 'Enter a product name.'
+    if (!price)
+      next.price =
+        'Enter a valid PHP price greater than zero, with at most two decimal places.'
+    if (!fields.categoryId) next.categoryId = 'Choose a category.'
+    if (!fields.productTypeId) next.productTypeId = 'Choose a product type.'
+    setErrors(next)
+    if (Object.keys(next).length || !price) return
+    pending.current = true
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = z
+        .object({ data: product })
+        .parse(
+          await auth.request(
+            saved ? `/admin/products/${saved.id}` : '/admin/products',
+            { ...fields, price, ...(saved ? { version: saved.version } : {}) },
+            saved ? 'PATCH' : 'POST',
+            accountId,
+          ),
+        )
+      setSaved(result.data)
+      const fresh = toFields(result.data)
+      setFields(fresh)
+      baseline.current = JSON.stringify(fresh)
+      setNotice(saved ? 'Changes saved.' : 'Draft created.')
+      if (!saved)
+        history.replaceState(
+          null,
+          '',
+          `/admin/products/${encodeURIComponent(result.data.id)}/edit`,
+        )
+    } catch (e) {
+      setError(
+        e instanceof RequestError && e.status === 409
+          ? 'This product changed elsewhere. Your edits are preserved. Copy them before reloading the latest version.'
+          : e instanceof Error
+            ? e.message
+            : 'Could not save product. Try again.',
+      )
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+  const action = async (operation: 'publish' | 'archive' | 'restore') => {
+    if (!saved || pending.current) return
+    if (dirty) {
+      setError('Save your changes before changing product status.')
+      return
+    }
+    if (
+      operation === 'archive' &&
+      !confirm(
+        'Archive this product? It will no longer be available in the store.',
+      )
+    )
+      return
+    pending.current = true
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = z
+        .object({ data: product })
+        .parse(
+          await auth.request(
+            `/admin/products/${saved.id}/${operation}`,
+            { version: saved.version },
+            'POST',
+            accountId,
+          ),
+        )
+      setSaved(result.data)
+      setNotice(
+        operation === 'publish'
+          ? 'Product published.'
+          : operation === 'archive'
+            ? 'Product archived.'
+            : 'Product restored to draft.',
+      )
+    } catch (e) {
+      setError(
+        e instanceof RequestError && e.status === 409
+          ? 'This product changed elsewhere. Reload to see the latest version.'
+          : e instanceof Error
+            ? e.message
+            : 'Could not update product.',
+      )
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+  const missing = saved
+    ? [
+        !saved.description.trim() && 'description',
+        !saved.materials.trim() && 'materials',
+        !saved.careInstructions.trim() && 'care instructions',
+        !saved.category.active && 'active category',
+        !saved.images.length && 'primary image',
+        !saved.variants.some((v) => v.active) && 'active variant',
+      ].filter(Boolean)
+    : []
+  return (
+    <section>
+      <div className={styles.heading}>
+        <div>
+          <a href="/admin/products">← Products</a>
+          <h1>{saved ? 'Edit product' : 'Add product'}</h1>
+        </div>
+        <div className={styles.headingActions}>
+          {saved?.status === 'ACTIVE' && (
+            <a
+              href={`/products/${saved.slug}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View product ↗
+            </a>
+          )}
+          <button
+            className={styles.primary}
+            disabled={busy}
+            type="submit"
+            form="product-editor"
+          >
+            {busy ? 'Saving…' : saved ? 'Save changes' : 'Create draft'}
+          </button>
+        </div>
+      </div>
+      {error && (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      )}
+      {notice && <p role="status">{notice}</p>}
+      <form id="product-editor" onSubmit={save} noValidate>
+        <fieldset disabled={busy} className={styles.formFields}>
+          <div className={styles.editor}>
+            <div className={styles.column}>
+              <section className={styles.panel}>
+                <h2>Product details</h2>
+                <Field
+                  label="Product name"
+                  value={fields.name}
+                  error={errors.name}
+                  maxLength={120}
+                  onChange={(v) => set('name', v)}
+                />
+                <Field
+                  label="Description"
+                  value={fields.description}
+                  maxLength={5000}
+                  multiline
+                  onChange={(v) => set('description', v)}
+                />
+                <Field
+                  label="Materials"
+                  value={fields.materials}
+                  maxLength={2000}
+                  multiline
+                  onChange={(v) => set('materials', v)}
+                />
+                <Field
+                  label="Care instructions"
+                  value={fields.careInstructions}
+                  maxLength={2000}
+                  multiline
+                  onChange={(v) => set('careInstructions', v)}
+                />
+              </section>
+              <section className={styles.panel}>
+                <h2>Product images</h2>
+                {saved?.images.length ? (
+                  <div className={styles.images}>
+                    {saved.images.map((i, index) => (
+                      <img key={i.id ?? index} src={i.path} alt={i.alt} />
+                    ))}
+                  </div>
+                ) : (
+                  <p>No product images yet.</p>
+                )}
+                <p>Image management will be available in a future update.</p>
+              </section>
+              <section className={styles.panel}>
+                <h2>Variants</h2>
+                {saved?.variants.length ? (
+                  <ul>
+                    {saved.variants.map((v) => (
+                      <li key={v.id}>
+                        {v.color.name} · {v.size.name} — {v.sku}
+                        {!v.active && ' (inactive)'}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>No variants yet.</p>
+                )}
+                <p>Variant management will be available in a future update.</p>
+              </section>
+            </div>
+            <div className={styles.column}>
+              <section className={styles.panel}>
+                <h2>Organization</h2>
+                <label>
+                  Category
+                  <select
+                    aria-label="Category"
+                    value={fields.categoryId}
+                    onChange={(e) => set('categoryId', e.target.value)}
+                    aria-invalid={!!errors.categoryId}
+                  >
+                    <option value="">Select category</option>
+                    {meta.categories.map((c) => (
+                      <option value={c.id} key={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.categoryId && (
+                    <span className={styles.error}>{errors.categoryId}</span>
+                  )}
+                </label>
+                <label>
+                  Product type
+                  <select
+                    aria-label="Product type"
+                    value={fields.productTypeId}
+                    onChange={(e) => set('productTypeId', e.target.value)}
+                    aria-invalid={!!errors.productTypeId}
+                  >
+                    <option value="">Select product type</option>
+                    {meta.productTypes.map((c) => (
+                      <option value={c.id} key={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.productTypeId && (
+                    <span className={styles.error}>{errors.productTypeId}</span>
+                  )}
+                </label>
+              </section>
+              <section className={styles.panel}>
+                <h2>Pricing</h2>
+                <Field
+                  label="Price (PHP)"
+                  value={fields.price}
+                  error={errors.price}
+                  onChange={(v) => set('price', v)}
+                />
+              </section>
+              {saved && (
+                <section className={styles.panel}>
+                  <label>
+                    Product URL
+                    <input readOnly value={saved.slug} />
+                  </label>
+                </section>
+              )}
+              <section className={styles.panel}>
+                <h2>Status</h2>
+                <p>{saved ? saved.status.toLowerCase() : 'New draft'}</p>
+                {saved?.status === 'DRAFT' && missing.length > 0 && (
+                  <p>Before publishing, add: {missing.join(', ')}.</p>
+                )}
+                {saved?.status === 'DRAFT' && (
+                  <button
+                    type="button"
+                    disabled={busy || missing.length > 0}
+                    onClick={() => void action('publish')}
+                  >
+                    Publish
+                  </button>
+                )}
+                {saved?.status === 'ARCHIVED' ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void action('restore')}
+                  >
+                    Restore to draft
+                  </button>
+                ) : (
+                  saved && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void action('archive')}
+                    >
+                      Archive product
+                    </button>
+                  )
+                )}
+              </section>
+            </div>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+  )
+}
+function Field({
+  label,
+  value,
+  onChange,
+  error,
+  multiline,
+  maxLength,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  error?: string
+  multiline?: boolean
+  maxLength?: number
+}) {
+  return (
+    <label>
+      {label}
+      {multiline ? (
+        <textarea
+          aria-label={label}
+          value={value}
+          maxLength={maxLength}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : (
+        <input
+          aria-label={label}
+          value={value}
+          maxLength={maxLength}
+          aria-invalid={!!error}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+      {error && <span className={styles.error}>{error}</span>}
+    </label>
+  )
+}

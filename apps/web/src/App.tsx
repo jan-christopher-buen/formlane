@@ -61,7 +61,13 @@ function RoutedApp() {
         </button>
       </p>
     )
-  if (path === '/admin' || path === '/admin/activity') {
+  if (
+    path === '/admin' ||
+    path === '/admin/activity' ||
+    path === '/admin/products' ||
+    path === '/admin/products/new' ||
+    /^\/admin\/products\/[^/]+\/edit$/.test(path)
+  ) {
     if (!auth.customer)
       return (
         <main>
