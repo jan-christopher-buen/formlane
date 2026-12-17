@@ -37,6 +37,7 @@ model Product {
   careInstructions  String
   price             Int
   status            ProductStatus      @default(DRAFT)
+  version           Int                @default(1)
   categoryId        String
   category          Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   productTypeId     String
@@ -81,6 +82,7 @@ model ProductVariant {
   sizeId        String
   size          Size               @relation(fields: [sizeId], references: [id], onDelete: Restrict)
   active        Boolean            @default(true)
+  version       Int                @default(1)
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
   inventory     Inventory?
