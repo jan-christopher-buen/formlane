@@ -1,4 +1,5 @@
 import express from 'express'
+import { imageDelivery } from './images/delivery.js'
 import { handleError } from './error-handler.js'
 import helmet from 'helmet'
 import type { PrismaClient } from '@prisma/client'
@@ -13,6 +14,7 @@ export function createApp(db?: PrismaClient, authOptions?: AuthOptions) {
   app.use(express.json({ limit: '32kb' }))
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
   if (db) {
+    app.use('/api', imageDelivery(db))
     app.use('/api', catalogRouter(db))
     app.use('/api', shoppingRouter(db))
     app.use('/api/auth', authRouter(db, authOptions))

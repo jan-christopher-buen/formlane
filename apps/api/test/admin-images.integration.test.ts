@@ -324,5 +324,92 @@ it('rolls back image metadata if activity logging fails and retains an uncertain
   const after = (await get()).body.data
   expect(after.version).toBe(product.version)
   expect(after.images[0].path).toBe(product.images[0].path)
-  expect((await readdir(root)).length).toBe(before.length + 1)
+  const staged = await readdir(root)
+  expect(staged.length).toBe(before.length + 1)
+  const orphan = staged.find((key) => !before.includes(key))!
+  expect(
+    (
+      await request(app)
+        .get(`/api/product-images/${orphan}/800.webp`)
+        .set('Cookie', `formlane_session=${token}`)
+    ).status,
+  ).toBe(404)
+}, 30000)
+it('serves only eligible catalog images, admin previews and owned order snapshots', async () => {
+  const current = (await get()).body.data
+  const path: string = current.images[0].path
+  const admin = () =>
+    request(app).get(path).set('Cookie', `formlane_session=${token}`)
+  const customer = () =>
+    request(app).get(path).set('Cookie', `formlane_session=${customerToken}`)
+  await db.product.update({
+    where: { id: productId },
+    data: { status: 'DRAFT' },
+  })
+  expect((await request(app).get(path)).status).toBe(404)
+  expect((await customer()).status).toBe(404)
+  const preview = await admin()
+  expect(preview.status).toBe(200)
+  expect(preview.headers['content-type']).toContain('image/webp')
+  expect(preview.headers['cache-control']).toContain('no-store')
+  await db.product.update({
+    where: { id: productId },
+    data: { status: 'ACTIVE', publishedAt: new Date(Date.now() - 1000) },
+  })
+  expect((await request(app).get(path)).status).toBe(200)
+  const owner = await db.customer.findFirstOrThrow({
+    where: { sessions: { some: { tokenHash: digest(customerToken) } } },
+  })
+  const variant = await db.productVariant.findFirstOrThrow({
+    where: { productId },
+  })
+  await db.order.create({
+    data: {
+      reference: `FL-${tag.slice(0, 24).toUpperCase()}`,
+      customerId: owner.id,
+      idempotencyKey: tag,
+      requestHash: tag,
+      fullName: 'Test Person',
+      email: 'test@example.test',
+      mobile: '09170000000',
+      street: 'Test',
+      barangay: 'Test',
+      city: 'Test',
+      region: 'Test',
+      postalCode: '1000',
+      subtotal: 100,
+      discountAmount: 0,
+      shipping: 0,
+      total: 100,
+      items: {
+        create: {
+          variantId: variant.id,
+          productName: 'Snapshot',
+          productSlug: tag,
+          sku: variant.sku,
+          color: 'Test',
+          size: 'Test',
+          imagePath: path,
+          imageAlt: 'Snapshot',
+          quantity: 1,
+          unitPrice: 100,
+          lineTotal: 100,
+        },
+      },
+    },
+  })
+  await db.product.update({
+    where: { id: productId },
+    data: { status: 'ARCHIVED' },
+  })
+  expect((await request(app).get(path)).status).toBe(404)
+  expect((await customer()).status).toBe(200)
+  await db.productImage.delete({ where: { id: current.images[0].id } })
+  expect((await admin()).status).toBe(404)
+  expect((await customer()).status).toBe(200)
+  expect(
+    (await request(app).get('/api/product-images/../../etc/passwd')).status,
+  ).toBe(404)
+  await rm(join(root, path.split('/')[3]!), { recursive: true, force: true })
+  expect((await customer()).status).toBe(404)
 }, 30000)
