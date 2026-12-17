@@ -1,131 +1,58 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import styles from './Admin.module.css'
+import { money, SalesChart } from './SalesChart'
+import { Icon } from './Icons'
 
-type Dashboard = {
-  identity: { id: string; firstName: string }
-  range: { from: string; to: string }
-  totals: {
-    sales: string
-    average: string
-    count: number
-    lowStockCount: number
-    outOfStockCount: number
-  }
-  daily: { date: string; sales: string }[]
-  stock: {
-    quantity: number
-    variant: {
-      id: string
-      color: { name: string }
-      size: { name: string }
-      product: { name: string; images: { path: string; alt: string }[] }
-    }
-  }[]
-  recent: {
-    id: string
-    reference: string
-    fullName: string
-    status: string
-    total: number
-  }[]
-}
-type Activity = {
-  data: {
-    id: string
-    action: string
-    actorKind: string
-    resourceId: string
-    createdAt: string
-  }[]
-  pagination: { page: number; totalPages: number }
-}
-const money = (value: string | number) => {
-  const cents = BigInt(value)
-  return `₱${(cents / 100n).toLocaleString('en-PH')}${cents % 100n ? `.${(cents % 100n).toString().padStart(2, '0')}` : ''}`
-}
+import {
+  activitySchema,
+  dashboardSchema,
+  type Activity,
+  type Dashboard,
+} from './contracts'
+
 const navigation = [
-  ['▥', 'Dashboard', '/admin'],
-  ['◇', 'Products', ''],
-  ['▣', 'Inventory', ''],
-  ['🛒', 'Orders', ''],
-  ['◇', 'Discounts', ''],
-  ['▤', 'Activity log', '/admin/activity'],
+  ['Dashboard', '/admin'],
+  ['Products', ''],
+  ['Inventory', ''],
+  ['Orders', ''],
+  ['Discounts', ''],
+  ['Activity log', '/admin/activity'],
 ] as const
-function Chart({ daily }: { daily: Dashboard['daily'] }) {
-  const max = Math.max(1, ...daily.map((d) => Number(d.sales)))
-  const coords = daily
-    .map(
-      (d, i) =>
-        `${30 + (i / Math.max(1, daily.length - 1)) * 940},${175 - (Number(d.sales) / max) * 150}`,
-    )
-    .join(' ')
-  return (
-    <div className={styles.chart}>
-      <div className={styles.chartPlot}>
-        <div className={styles.axis} aria-hidden="true">
-          {[1, 0.75, 0.5, 0.25, 0].map((fraction) => (
-            <span key={fraction}>{money(Math.round(max * fraction))}</span>
-          ))}
-        </div>
-        <svg
-          viewBox="0 0 1000 200"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          {[25, 62.5, 100, 137.5, 175].map((y) => (
-            <line
-              key={y}
-              x1="30"
-              y1={y}
-              x2="970"
-              y2={y}
-              stroke="#ccc"
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
-          <polygon points={`30,175 ${coords} 970,175`} fill="#ececec" />
-          <polyline
-            points={coords}
-            fill="none"
-            stroke="#111"
-            strokeWidth="3"
-            vectorEffect="non-scaling-stroke"
-          />
-        </svg>
-      </div>
-      <div className={styles.chartLabels}>
-        <span>{daily[0]?.date}</span>
-        <span>{daily.at(-1)?.date}</span>
-      </div>
-      <details>
-        <summary>View daily sales data</summary>
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Sales</th>
-            </tr>
-          </thead>
-          <tbody>
-            {daily.map((d) => (
-              <tr key={d.date}>
-                <td>{d.date}</td>
-                <td>{money(d.sales)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </details>
-    </div>
-  )
+// Previous dashboard links encoded the dates alongside the 30-day preset.
+// Canonicalize only genuine 30-day legacy links; the API rejects mixed filters.
+function currentUrl() {
+  const { pathname, search } = window.location
+  const params = new URLSearchParams(search)
+  const keys = [...params.keys()]
+  const from = params.get('from'),
+    to = params.get('to')
+  const start =
+    from && /^\d{4}-\d{2}-\d{2}$/.test(from)
+      ? Date.parse(`${from}T00:00:00Z`)
+      : NaN
+  const end =
+    to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? Date.parse(`${to}T00:00:00Z`) : NaN
+  if (
+    pathname === '/admin' &&
+    keys.length === 3 &&
+    new Set(keys).size === 3 &&
+    params.get('preset') === '30' &&
+    Number.isFinite(start) &&
+    Number.isFinite(end) &&
+    new Date(start).toISOString().slice(0, 10) === from &&
+    new Date(end).toISOString().slice(0, 10) === to &&
+    end - start === 29 * 86400000
+  ) {
+    history.replaceState(history.state, '', '/admin?preset=30')
+    return '/admin?preset=30'
+  }
+  return pathname + search
 }
 export function Admin() {
   const auth = useAuth(),
     id = auth.customer!.id
-  const [url, setUrl] = useState(
-    () => window.location.pathname + window.location.search,
-  )
+  const [url, setUrl] = useState(() => currentUrl())
   const [retry, setRetry] = useState(0),
     [drawer, setDrawer] = useState(false),
     [collapsed, setCollapsed] = useState(false)
@@ -138,16 +65,22 @@ export function Admin() {
   const [signOutError, setSignOutError] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null),
     drawerRef = useRef<HTMLElement>(null)
+  const lastUrl = useRef(url)
   const activity = url.split('?')[0] === '/admin/activity'
   const navigate = useCallback((next: string) => {
+    if (lastUrl.current === next) return
+    lastUrl.current = next
     history.pushState(null, '', next)
     setState({ kind: 'loading' })
     setUrl(next)
   }, [])
   useEffect(() => {
     const pop = () => {
+      const next = currentUrl()
+      if (next === lastUrl.current) return
+      lastUrl.current = next
       setState({ kind: 'loading' })
-      setUrl(location.pathname + location.search)
+      setUrl(next)
     }
     addEventListener('popstate', pop)
     return () => removeEventListener('popstate', pop)
@@ -173,8 +106,19 @@ export function Admin() {
           return
         }
         if (!res.ok) throw new Error()
-        const data = (await res.json()) as Dashboard | Activity
-        if (!controller.signal.aborted) setState({ kind: 'ready', data })
+        const raw: unknown = await res.json()
+        const parsed = activity
+          ? activitySchema.safeParse(raw)
+          : dashboardSchema.safeParse(raw)
+        if (
+          !parsed.success ||
+          (!activity &&
+            'identity' in parsed.data &&
+            parsed.data.identity.id !== id)
+        )
+          throw new Error('Invalid administrator response')
+        if (!controller.signal.aborted)
+          setState({ kind: 'ready', data: parsed.data })
       })
       .catch(() => {
         if (!controller.signal.aborted) setState({ kind: 'error' })
@@ -221,15 +165,19 @@ export function Admin() {
   const sidebar = (
     <>
       <div className={styles.brand}>
-        <strong>FORMLANE</strong>
+        <strong className={styles.wordmark}>FORMLANE</strong>
+        <strong className={styles.monogram} aria-label="Formlane">
+          F
+        </strong>
         <span>STORE ADMIN</span>
       </div>
       <nav aria-label="Admin navigation">
-        {navigation.map(([icon, label, href]) =>
+        {navigation.map(([label, href]) =>
           href ? (
             <a
               key={label}
               aria-label={label}
+              data-tooltip={label}
               href={href}
               aria-current={
                 (activity ? href === '/admin/activity' : href === '/admin')
@@ -237,12 +185,18 @@ export function Admin() {
                   : undefined
               }
             >
-              <span aria-hidden="true">{icon}</span>
+              <Icon name={label} />
               <span className={styles.navText}>{label}</span>
             </a>
           ) : (
-            <span className={styles.unavailable} key={label}>
-              <span aria-hidden="true">{icon}</span>
+            <span
+              className={styles.unavailable}
+              key={label}
+              tabIndex={collapsed ? 0 : undefined}
+              aria-label={`${label}, coming soon`}
+              data-tooltip={`${label} — coming soon`}
+            >
+              <Icon name={label} />
               <span className={styles.navText}>
                 {label} <small>Coming soon</small>
               </span>
@@ -251,8 +205,13 @@ export function Admin() {
         )}
       </nav>
       <div className={styles.sidebarBottom}>
-        <a href="/">View store ↗</a>
+        <a href="/" aria-label="View store" data-tooltip="View store">
+          <Icon name="View store" />
+          <span className={styles.bottomText}>View store ↗</span>
+        </a>
         <button
+          aria-label="Sign out"
+          data-tooltip="Sign out"
           onClick={() => {
             void auth
               .logout()
@@ -262,7 +221,8 @@ export function Admin() {
               .catch(() => setSignOutError(true))
           }}
         >
-          Sign out
+          <Icon name="Sign out" />
+          <span className={styles.bottomText}>Sign out</span>
         </button>
         {signOutError && <p role="alert">Could not sign out. Try again.</p>}
       </div>
@@ -313,7 +273,7 @@ export function Admin() {
               else setCollapsed(!collapsed)
             }}
           >
-            ☰
+            <Icon name="Menu" />
           </button>
           <span className={styles.sandbox}>Sandbox</span>
           <span className={styles.avatar} aria-hidden="true">
@@ -368,18 +328,7 @@ function DashboardView({
   const select = (value: string) => {
     setMode(value)
     if (value === '7') navigate('/admin')
-    if (value === '30') {
-      const end = new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Manila',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(new Date())
-      const start = new Date(Date.parse(`${end}T00:00:00Z`) - 29 * 86400000)
-        .toISOString()
-        .slice(0, 10)
-      navigate(`/admin?from=${start}&to=${end}&preset=30`)
-    }
+    if (value === '30') navigate('/admin?preset=30')
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -455,7 +404,7 @@ function DashboardView({
       <div className={styles.panels}>
         <section>
           <h2>Sandbox sales</h2>
-          <Chart daily={data.daily} />
+          <SalesChart daily={data.daily} />
         </section>
         <section>
           <h2>Low stock</h2>
