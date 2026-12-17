@@ -20,7 +20,7 @@ beforeAll(async () => {
     throw new Error('Unexpected test database identity')
 })
 afterAll(() => db.$disconnect())
-it('seeds repeatedly, updates owned content, and preserves unrelated records', async () => {
+it('seeds repeatedly without overwriting existing catalog content or inventory', async () => {
   const rollback = new Error('intentional test rollback')
   try {
     await db.$transaction(
@@ -60,7 +60,7 @@ it('seeds repeatedly, updates owned content, and preserves unrelated records', a
               where: { id: 'seed-product-cotton-shirt' },
             })
           ).description,
-        ).not.toBe('Outdated')
+        ).toBe('Outdated')
         expect(
           (
             await tx.inventory.findUniqueOrThrow({

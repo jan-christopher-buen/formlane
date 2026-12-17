@@ -216,9 +216,10 @@ export async function seedCatalogInTransaction(tx: Prisma.TransactionClient) {
     const byId = await tx.product.findUnique({ where: { id } })
     if ((existing && existing.id !== id) || (byId && byId.slug !== slug))
       throw new Error('Seed product conflicts with existing data')
-    await tx.product.upsert({
-      where: { id },
-      create: {
+    // Existing catalog entries are administrator-owned; never recreate their children.
+    if (byId) continue
+    await tx.product.create({
+      data: {
         id,
         slug,
         name,
@@ -230,11 +231,6 @@ export async function seedCatalogInTransaction(tx: Prisma.TransactionClient) {
         categoryId: `seed-category-${category}`,
         productTypeId: `seed-type-${type}`,
         publishedAt: new Date(Date.UTC(2026, 0, 24 - index)),
-      },
-      update: {
-        description: descriptions[index]![0],
-        materials: descriptions[index]![1],
-        careInstructions: descriptions[index]![2],
       },
     })
     for (const [i, color] of ['ink', 'sand'].entries()) {

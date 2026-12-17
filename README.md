@@ -48,7 +48,7 @@ Compose binds both database ports to 127.0.0.1 only. With ports 5432 and 5433 av
 
 ### Run the application
 
-Run `npm run db:generate`, `npm run db:migrate`, and `npm run db:seed`, then `npm run dev`. Migrations use `prisma migrate deploy` and do not require a shadow database. The seed is limited to local development databases and can be run repeatedly; it updates product descriptions, materials and care instructions for seed-owned products without resetting inventory. Open the Vite URL shown in the terminal (normally http://localhost:5173); the API runs on port 3001. Both servers bind to loopback by default. To permit external development access intentionally, set `HOST=0.0.0.0` for the API and run `npm run dev -w @formlane/web -- --host 0.0.0.0` for Vite; restrict access appropriately. The API health endpoint reports process health, not database health.
+Run `npm run db:generate`, `npm run db:migrate`, and `npm run db:seed`, then `npm run dev`. Migrations use `prisma migrate deploy` and do not require a shadow database. The seed is limited to local development databases and can be run repeatedly; it inserts missing seed products but leaves existing product content, variants, image metadata and inventory unchanged. Open the Vite URL shown in the terminal (normally http://localhost:5173); the API runs on port 3001. Both servers bind to loopback by default. To permit external development access intentionally, set `HOST=0.0.0.0` for the API and run `npm run dev -w @formlane/web -- --host 0.0.0.0` for Vite; restrict access appropriately. The API health endpoint reports process health, not database health.
 
 To run the integration test, load the development and test environment files into your shell and run:
 
