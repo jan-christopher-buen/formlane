@@ -1,8 +1,14 @@
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { LocalImageStorage } from '../../images/storage.js'
+import { parseUpload } from '../../images/upload.js'
+import { attachImages } from '../../images/service.js'
 import type { Request, Response, Router } from 'express'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import * as service from './service.js'
 import * as validation from './validation.js'
+let activeUploads = 0
 type Session = Prisma.CustomerSessionGetPayload<{ include: { customer: true } }>
 export function registerProducts(
   router: Router,
@@ -91,6 +97,54 @@ export function registerProducts(
       const input = parse(validation.editProduct, req.body, res)
       if (!input) return
       res.json({ data: await service.edit(db, session, id, input) })
+    }),
+  )
+  router.put(
+    '/admin/products/:id/images',
+    route(async (req, res, session) => {
+      const id = parse(validation.productId, req.params.id, res)
+      const input = parse(validation.manageImages, req.body, res)
+      if (!id || !input) return
+      res.json({
+        data: await service.manageProductImages(db, session, id, input),
+      })
+    }),
+  )
+  router.post(
+    '/admin/products/:id/images',
+    route(async (req, res, session) => {
+      const id = parse(validation.productId, req.params.id, res)
+      if (!id) return
+      const access = await service.detail(db, session, id)
+      if (access.status !== 200) {
+        req.resume()
+        res.status(access.status).json({
+          error: access.status === 401 ? 'Please sign in.' : 'Forbidden',
+        })
+        return
+      }
+      if (!access.data) {
+        req.resume()
+        res.status(404).json({ error: 'Product not found' })
+        return
+      }
+      if (activeUploads >= 2) {
+        req.resume()
+        res.status(503).json({ error: 'Upload capacity reached. Try again.' })
+        return
+      }
+      activeUploads++
+      try {
+        const upload = await parseUpload(req)
+        const storage = new LocalImageStorage(
+          process.env.IMAGE_STORAGE_ROOT ||
+            join(homedir(), '.local', 'share', 'formlane', 'images'),
+        )
+        const product = await attachImages(db, session, id, upload, storage)
+        res.status(201).json({ data: product })
+      } finally {
+        activeUploads--
+      }
     }),
   )
   for (const action of ['publish', 'archive', 'restore'] as const)

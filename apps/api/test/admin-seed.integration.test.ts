@@ -74,6 +74,12 @@ it('manages seeded catalog IDs and preserves administrator changes on reseeding'
             .set('Cookie', `formlane_session=${token}; formlane_csrf=${csrf}`)
             .set('Origin', 'http://localhost:5173')
             .set('X-CSRF-Token', csrf)
+        const put = (path: string) =>
+          request(app)
+            .put(path)
+            .set('Cookie', `formlane_session=${token}; formlane_csrf=${csrf}`)
+            .set('Origin', 'http://localhost:5173')
+            .set('X-CSRF-Token', csrf)
         const base = '/api/auth/admin/products',
           path = `${base}/seed-product-cotton-shirt`
         const listed = await get(
@@ -110,9 +116,14 @@ it('manages seeded catalog IDs and preserves administrator changes on reseeding'
           version: product.version,
           name: 'Administrator shirt',
           description: 'Administrator description',
+        })
+        expect(result.status).toBe(200)
+        product = result.body.data
+        result = await put(`${path}/images`).send({
+          version: product.version,
           images: [
             {
-              path: '/images/products/custom.webp',
+              id: product.images[0].id,
               alt: 'Custom',
               colorId: 'seed-color-sand',
             },
@@ -127,7 +138,8 @@ it('manages seeded catalog IDs and preserves administrator changes on reseeding'
         expect(preserved.version).toBe(product.version)
         expect(
           preserved.images.map((image: { path: string }) => image.path),
-        ).toEqual(['/images/products/custom.webp'])
+        ).toEqual(['/images/products/cotton-shirt/main.webp'])
+        expect(preserved.images[0].alt).toBe('Custom')
         expect(
           preserved.variants.find((v: { id: string }) => v.id === variant.id)
             .active,
@@ -148,7 +160,7 @@ it('manages seeded catalog IDs and preserves administrator changes on reseeding'
           version: preserved.version,
         })
         expect(result.status).toBe(200)
-        result = await patch(path).send({
+        result = await put(`${path}/images`).send({
           version: result.body.data.version,
           images: [],
         })
@@ -162,11 +174,13 @@ it('manages seeded catalog IDs and preserves administrator changes on reseeding'
         })
         expect(result.status).toBe(200)
         expect(result.body.data.status).toBe('DRAFT')
-        result = await patch(path).send({
-          version: result.body.data.version,
-          images: [{ path: '/images/products/custom.webp', alt: 'Custom' }],
+        await tx.productImage.create({
+          data: {
+            productId: product.id,
+            path: '/images/products/cotton-shirt/main.webp',
+            alt: 'Custom',
+          },
         })
-        expect(result.status).toBe(200)
         result = await post(`${path}/publish`).send({
           version: result.body.data.version,
         })

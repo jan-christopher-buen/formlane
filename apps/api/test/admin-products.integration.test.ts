@@ -160,12 +160,18 @@ describe('admin product management', () => {
     expect(variant.sku).toBe(`${tag}-SKU`.toUpperCase())
     expect(variant.inventory.quantity).toBe(0)
     product = (await a.get(path)).body.data
+    await db.productImage.create({
+      data: {
+        productId: product.id,
+        path: '/images/products/test.webp',
+        alt: 'Test product',
+      },
+    })
     const edit = await a.patch(path).send({
       version: product.version,
       description: 'Description',
       materials: 'Cotton',
       careInstructions: 'Wash cold',
-      images: [{ path: '/images/products/test.webp', alt: 'Test product' }],
     })
     expect(edit.status).toBe(200)
     product = edit.body.data
@@ -483,7 +489,6 @@ describe('admin product management', () => {
         description: '',
         materials: '',
         careInstructions: '',
-        images: [],
       }),
     ).rejects.toThrow('audit failed')
     expect(

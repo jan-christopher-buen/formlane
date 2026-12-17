@@ -3,20 +3,6 @@ import { categoryId, colorId, productTypeId, sizeId } from './ids.js'
 export { productId, variantId } from './ids.js'
 const version = z.number().int().min(1).max(2147483646)
 const text = (max: number) => z.string().trim().max(max)
-const images = z
-  .array(
-    z
-      .object({
-        path: z
-          .string()
-          .max(500)
-          .regex(/^\/images\/[a-zA-Z0-9/_-]+\.[a-zA-Z0-9]+$/),
-        alt: text(200).min(1),
-        colorId: colorId.nullable().optional(),
-      })
-      .strict(),
-  )
-  .max(20)
 const fields = {
   name: text(120).min(1),
   description: text(5000),
@@ -25,7 +11,6 @@ const fields = {
   price: z.number().int().min(1).max(2147483647),
   categoryId,
   productTypeId,
-  images,
 }
 export const createProduct = z
   .object({
@@ -33,7 +18,6 @@ export const createProduct = z
     description: fields.description.default(''),
     materials: fields.materials.default(''),
     careInstructions: fields.careInstructions.default(''),
-    images: images.default([]),
   })
   .strict()
 export const editProduct = z
@@ -85,3 +69,29 @@ export type EditProduct = z.infer<typeof editProduct>
 export type CreateVariant = z.infer<typeof createVariant>
 export type EditVariant = z.infer<typeof editVariant>
 export type ListQuery = z.infer<typeof listQuery>
+
+export const imageId = z
+  .string()
+  .min(1)
+  .max(120)
+  .regex(/^(?:c[a-z0-9]+|seed-image-[a-z0-9]+(?:-[a-z0-9]+)*)$/)
+export const manageImages = z
+  .object({
+    version,
+    images: z
+      .array(
+        z
+          .object({
+            id: imageId,
+            alt: text(200).min(1),
+            colorId: colorId.nullable(),
+          })
+          .strict(),
+      )
+      .max(20)
+      .refine(
+        (items) => new Set(items.map((item) => item.id)).size === items.length,
+      ),
+  })
+  .strict()
+export type ManageImages = z.infer<typeof manageImages>

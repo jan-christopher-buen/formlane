@@ -12,6 +12,7 @@ import type {
   CreateVariant,
   EditVariant,
   ListQuery,
+  ManageImages,
 } from './validation.js'
 type Session = { id: string; customerId: string }
 type Tx = Prisma.TransactionClient
@@ -27,7 +28,7 @@ function slug(name: string) {
       .replace(/-$/, '') || 'product'
   return `${base}-${randomBytes(6).toString('hex')}`
 }
-async function write<T>(
+export async function write<T>(
   db: PrismaClient,
   session: Session,
   fn: (tx: Tx) => Promise<T>,
@@ -71,18 +72,12 @@ export async function create(
   input: CreateProduct,
 ) {
   return write(db, session, async (tx) => {
-    const { images, ...fields } = input
+    const fields = input
     const product = await tx.product.create({
       data: {
         ...fields,
         slug: slug(input.name),
         status: 'DRAFT',
-        images: {
-          create: images.map((image, displayOrder) => ({
-            ...image,
-            displayOrder,
-          })),
-        },
       },
       include: detailInclude,
     })
@@ -103,24 +98,11 @@ export async function edit(
 ) {
   return write(db, session, async (tx) => {
     await checked(tx, id, input.version, input.categoryId)
-    const { version: _version, images, ...fields } = input
+    const { version: _version, ...fields } = input
     void _version
-    if (images) await tx.productImage.deleteMany({ where: { productId: id } })
     const product = await tx.product.update({
       where: { id },
-      data: {
-        ...fields,
-        ...(images
-          ? {
-              images: {
-                create: images.map((image, displayOrder) => ({
-                  ...image,
-                  displayOrder,
-                })),
-              },
-            }
-          : {}),
-      },
+      data: fields,
       include: detailInclude,
     })
     if (product.status === 'ACTIVE') ensurePublishable(product)
@@ -242,13 +224,20 @@ export async function editVariant(
       where: { id: variantId },
       include: { inventory: true, color: true, size: true },
     })
-    if (product.status === 'ACTIVE')
-      ensurePublishable({
-        ...product,
-        variants: product.variants.map((v) =>
-          v.id === variantId ? variant : v,
-        ),
-      })
+    const variants = product.variants.map((v) =>
+      v.id === variantId ? variant : v,
+    )
+    const colors = new Set(variants.map((v) => v.colorId))
+    if (
+      product.images.some(
+        (image) => image.colorId && !colors.has(image.colorId),
+      )
+    )
+      throw new ProductError(
+        422,
+        'Product images require an associated variant color.',
+      )
+    if (product.status === 'ACTIVE') ensurePublishable({ ...product, variants })
     await tx.product.update({
       where: { id },
       data: { version: { increment: 1 } },
@@ -260,5 +249,48 @@ export async function editVariant(
       resourceId: variantId,
     })
     return variant
+  })
+}
+
+export async function manageProductImages(
+  db: PrismaClient,
+  session: Session,
+  id: string,
+  input: ManageImages,
+) {
+  return write(db, session, async (tx) => {
+    const current = await checked(tx, id, input.version)
+    const allowed = new Set(current.images.map((image) => image.id))
+    const colors = new Set(current.variants.map((variant) => variant.colorId))
+    if (
+      input.images.some(
+        (image) =>
+          !allowed.has(image.id) ||
+          (image.colorId !== null && !colors.has(image.colorId)),
+      )
+    )
+      throw new ProductError(400, 'Invalid image or product color.')
+    const keep = input.images.map((image) => image.id)
+    await tx.productImage.deleteMany({
+      where: { productId: id, id: { notIn: keep } },
+    })
+    for (const [displayOrder, image] of input.images.entries())
+      await tx.productImage.update({
+        where: { id: image.id },
+        data: { alt: image.alt, colorId: image.colorId, displayOrder },
+      })
+    const product = await tx.product.update({
+      where: { id },
+      data: { version: { increment: 1 } },
+      include: detailInclude,
+    })
+    if (product.status === 'ACTIVE') ensurePublishable(product)
+    await recordProductActivity(tx, {
+      actorId: session.customerId,
+      action: 'PRODUCT_UPDATED',
+      resourceType: 'PRODUCT',
+      resourceId: id,
+    })
+    return product
   })
 }
