@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { uploadedSources } from '../imageSources'
 import { price, type Detail } from '../api'
 import { useResource } from '../hooks/useResource'
 import { updateMetadata } from '../metadata'
@@ -45,10 +46,15 @@ export function ProductPage({ slug }: { slug: string }) {
             (v) => v.color.slug === selectedColor && v.size.code === size,
           )
           const base = `/images/products/${product.slug}`
-          const mainImage = product.images[0]?.path
+          const photos = product.images.filter(
+            (item) => !item.color || item.color === selectedColor,
+          )
+          const current = photos[photo] || photos[0] || product.images[0]
+          const mainImage = current?.path
           const hasModel =
+            photos.length <= 1 &&
             Boolean(productImages[product.slug]) &&
-            mainImage === `${base}/main.webp`
+            product.images[0]?.path === `${base}/main.webp`
           return (
             <>
               <div
@@ -61,13 +67,19 @@ export function ProductPage({ slug }: { slug: string }) {
                       Object.hasOwn(productImages, product.slug) &&
                       mainImage === `${base}/main.webp`
                         ? `${base}/${photo && hasModel ? 'model' : 'main'}-400.webp 400w, ${base}/${photo && hasModel ? 'model' : 'main'}-800.webp 800w`
-                        : undefined
+                        : uploadedSources(mainImage)
                     }
                     sizes="(max-width: 700px) 100vw, 50vw"
-                    alt={`${product.name}${photo ? ' styled on a model' : ''}`}
+                    alt={
+                      hasModel
+                        ? photo
+                          ? `${product.name} styled on a model`
+                          : product.name
+                        : (current?.alt ?? product.name)
+                    }
                     onError={() => setImageError(true)}
-                    width="800"
-                    height="800"
+                    width={uploadedSources(mainImage) ? undefined : 800}
+                    height={uploadedSources(mainImage) ? undefined : 800}
                   />
                 ) : (
                   <p>Image coming soon</p>
@@ -82,6 +94,19 @@ export function ProductPage({ slug }: { slug: string }) {
                   >
                     Product view
                   </button>
+                  {!hasModel &&
+                    photos.slice(1).map((image, index) => (
+                      <button
+                        key={image.path}
+                        aria-pressed={photo === index + 1}
+                        onClick={() => {
+                          setPhoto(index + 1)
+                          setImageError(false)
+                        }}
+                      >
+                        View {index + 2}
+                      </button>
+                    ))}
                   {hasModel && (
                     <button
                       aria-pressed={photo === 1}
@@ -119,6 +144,8 @@ export function ProductPage({ slug }: { slug: string }) {
                         aria-pressed={selectedColor === c.slug}
                         onClick={() => {
                           setColor(c.slug)
+                          setPhoto(0)
+                          setImageError(false)
                           setSize('')
                         }}
                       >

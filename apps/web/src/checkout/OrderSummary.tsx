@@ -1,3 +1,4 @@
+import { CheckoutImage } from './CheckoutImage'
 import { price } from '../api'
 import type { Summary } from './types'
 import styles from './Checkout.module.css'
@@ -28,16 +29,12 @@ function SummaryContent({ summary }: { summary: Summary }) {
       <div className={styles.items}>
         {summary.items.map((x) => (
           <div className={styles.item} key={x.variantId}>
-            {x.imagePath ? (
-              <img
-                src={x.imagePath}
-                alt={x.imageAlt ?? ''}
-                width="150"
-                height="150"
-              />
-            ) : (
-              <div className={styles.placeholder} />
-            )}
+            <CheckoutImage
+              key={x.imagePath ?? 'missing'}
+              path={x.imagePath}
+              alt={x.imageAlt}
+              size={150}
+            />
             <div>
               <strong>{x.productName}</strong>
               <p>

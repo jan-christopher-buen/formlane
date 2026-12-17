@@ -265,7 +265,8 @@
   gap: 0.5rem;
   justify-content: flex-end;
 }
-.previews img {
+.previews img,
+.previews .placeholder {
   width: 100px;
   height: 100px;
   object-fit: cover;
@@ -286,7 +287,8 @@
   .previews {
     justify-content: flex-start;
   }
-  .previews img {
+  .previews img,
+  .previews .placeholder {
     width: 72px;
     height: 72px;
   }

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { uploadedSources } from '../imageSources'
 import { price, type Product } from '../api'
 import styles from '../App.module.css'
 import imageManifest from '../image-manifest.json'
@@ -28,12 +29,12 @@ function ProductCard({ product }: { product: Product }) {
                 srcSet={
                   hasLocalImages
                     ? `${base}/main-400.webp 400w, ${base}/main-800.webp 800w`
-                    : undefined
+                    : uploadedSources(product.image.path)
                 }
                 sizes="(max-width: 700px) 50vw, 25vw"
                 alt=""
-                width="800"
-                height="800"
+                width={uploadedSources(product.image.path) ? undefined : 800}
+                height={uploadedSources(product.image.path) ? undefined : 800}
                 loading="lazy"
                 onError={() => setImageFailed(true)}
               />

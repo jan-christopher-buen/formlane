@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { uploadedSources } from '../imageSources'
 import imageManifest from '../image-manifest.json'
 import styles from './Shopping.module.css'
 
@@ -23,12 +24,12 @@ export function ShoppingImage({
       srcSet={
         local
           ? `${base}/main-400.webp 400w, ${base}/main-800.webp 800w`
-          : undefined
+          : uploadedSources(image.path)
       }
       sizes={local ? sizes : undefined}
-      alt=""
-      width="400"
-      height="400"
+      alt={image.alt}
+      width={uploadedSources(image.path) ? undefined : 400}
+      height={uploadedSources(image.path) ? undefined : 400}
       loading="lazy"
       onError={() => setFailed(true)}
     />

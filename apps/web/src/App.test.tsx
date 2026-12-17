@@ -338,3 +338,41 @@ it('requires a valid selected variant before adding to the bag', async () => {
       .mock.calls.some(([url]) => String(url).includes('/api/cart/validate')),
   ).toBe(false)
 })
+
+it('shows uploaded gallery photos and their descriptive alt text', async () => {
+  window.history.replaceState({}, '', '/products/cotton-shirt')
+  const key1 = 'a'.repeat(48),
+    key2 = 'b'.repeat(48)
+  const uploaded = {
+    ...detail,
+    images: [
+      {
+        path: `/api/product-images/${key1}/1600.webp`,
+        alt: 'Front view',
+        color: null,
+      },
+      {
+        path: `/api/product-images/${key2}/1600.webp`,
+        alt: 'Detail view',
+        color: 'ink',
+      },
+    ],
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: async () =>
+          url.includes('/products/cotton-shirt') ? { data: uploaded } : listing,
+      }),
+    ),
+  )
+  await renderGuest()
+  expect(await screen.findByAltText('Front view')).toHaveAttribute(
+    'srcset',
+    expect.stringContaining('/800.webp 1x'),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'View 2' }))
+  expect(screen.getByAltText('Detail view')).toBeInTheDocument()
+})

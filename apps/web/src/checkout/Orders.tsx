@@ -1,3 +1,4 @@
+import { CheckoutImage } from './CheckoutImage'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 import { useAuth } from '../auth/AuthProvider'
@@ -118,18 +119,14 @@ export function Orders({ reference }: { reference?: string }) {
                     </a>
                   </div>
                   <div className={styles.previews}>
-                    {entry.items.map(
-                      (item) =>
-                        item.imagePath && (
-                          <img
-                            key={item.variantId}
-                            src={item.imagePath}
-                            alt={item.imageAlt ?? ''}
-                            width="100"
-                            height="100"
-                          />
-                        ),
-                    )}
+                    {entry.items.map((item) => (
+                      <CheckoutImage
+                        key={`${item.variantId}-${item.imagePath ?? ''}`}
+                        path={item.imagePath}
+                        alt={item.imageAlt}
+                        size={100}
+                      />
+                    ))}
                   </div>
                 </article>
               ))
