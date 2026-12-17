@@ -4,7 +4,7 @@ Formlane is a fashion e-commerce application in development, designed as a portf
 
 ## Current status
 
-The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Guest shopping, customer accounts, account synchronization, sandbox checkout, and customer order history are included. The administrator access and activity-log foundation is included; management interfaces and production deployment remain planned. No real payments are processed.
+The storefront includes collections, search, filters, sorting, pagination, product galleries, and variant availability. The catalog API, PostgreSQL migrations, development seed data, automated tests, and CI are included. Guest shopping, customer accounts, account synchronization, sandbox checkout, and customer order history are included. The administrator dashboard and product management API are included; management interfaces and production deployment remain planned. No real payments are processed.
 
 ## Stack
 
@@ -117,4 +117,4 @@ npm run admin:role -w @formlane/api -- grant
 
 Enter the verified account email at the prompt and type `grant` to confirm. To revoke access, run the same command with `revoke` and confirm `revoke`. The command accepts no password and is restricted to an explicitly configured loopback development database; it does not create accounts. Role changes and their activity records commit together. Revoked roles are checked against the database on protected requests. Protect database credentials and limit local database access: a database owner can change roles or alter audit protections directly.
 
-The administrator activity endpoint is `GET /api/auth/admin/activity?page=1&limit=20`. It requires an authenticated administrator session and returns paginated, sanitized entries. Administration screens and management operations are not yet implemented.
+The administrator activity endpoint is `GET /api/auth/admin/activity?page=1&limit=20`. It requires an authenticated administrator session and returns paginated, sanitized entries. The dashboard and product management API are available; the product management UI and other management operations remain planned. See [administrator product API](docs/admin-products-api.md) for endpoints and migration prerequisites.

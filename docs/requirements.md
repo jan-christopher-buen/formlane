@@ -25,7 +25,7 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 - A visitor can browse the storefront and public catalog on mobile and desktop, including search and product availability.
 - `GET /api/health` returns HTTP 200 with `{"status":"ok"}`; an unknown route returns JSON with HTTP 404.
 - Unit tests run without a database; database integration tests use a separate test database.
-- A verified customer can select an in-stock variant, complete a sandbox order, and review owned order history; administrator dashboard analytics and activity retrieval are available; administrative management tools remain planned.
+- A verified customer can select an in-stock variant, complete a sandbox order, and review owned order history; administrator dashboard analytics, activity retrieval and product management APIs are available; the product management UI and other administrative tools remain planned.
 
 ## Scope and roadmap
 
@@ -35,9 +35,9 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 4. Guest wishlist and shopping bag with read-only inventory validation (complete).
 5. Authentication and account synchronization (implemented).
 6. Sandbox checkout, discounts, and customer orders (implemented).
-7. Administrator access and activity-log foundation (implemented); management tools and deployment remain planned.
+7. Administrator dashboard and product management backend (implemented); management UI, other tools and deployment remain planned.
 
-The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. Sandbox checkout does not process payments or provide administration.
+The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. Sandbox checkout does not process payments.
 
 ## Assumptions and open decisions
 
