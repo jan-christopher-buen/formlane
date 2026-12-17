@@ -642,3 +642,175 @@ it('reads activity and count from the same snapshot when another role changes', 
     })
   }
 })
+
+it('calculates Manila day totals, excludes cancelled orders, and rejects unauthorized dashboard access', async () =>
+  isolated(async (tx, client) => {
+    const admin = await tx.customer.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        firstName: 'Admin',
+        passwordHash: 'unused',
+        verifiedAt: new Date(),
+        role: 'ADMIN',
+      },
+    })
+    const customer = await tx.customer.create({
+      data: {
+        email: `${randomUUID()}@example.test`,
+        firstName: 'Customer',
+        passwordHash: 'unused',
+        verifiedAt: new Date(),
+      },
+    })
+    const token = opaqueToken(),
+      customerToken = opaqueToken(),
+      expiry = new Date(Date.now() + 60000)
+    for (const [owner, value] of [
+      [admin, token],
+      [customer, customerToken],
+    ] as const)
+      await tx.customerSession.create({
+        data: {
+          customerId: owner.id,
+          tokenHash: digest(value),
+          csrfHash: digest(opaqueToken()),
+          expiresAt: expiry,
+          idleExpiresAt: expiry,
+        },
+      })
+    for (const [timestamp, status, total] of [
+      ['2026-01-01T15:59:59.000Z', 'CONFIRMED', 999],
+      ['2026-01-01T16:00:00.000Z', 'CONFIRMED', 10001],
+      ['2026-01-02T15:59:59.000Z', 'SHIPPED', 20000],
+      ['2026-01-02T08:00:00.000Z', 'CANCELLED', 99999],
+      ['2026-01-02T16:00:00.000Z', 'CONFIRMED', 999],
+    ] as const)
+      await tx.order.create({
+        data: {
+          customerId: customer.id,
+          reference: randomUUID(),
+          idempotencyKey: randomUUID(),
+          requestHash: 'fixture',
+          fullName: 'Synthetic',
+          email: 'synthetic@example.test',
+          mobile: '0',
+          street: 'Test',
+          barangay: 'Test',
+          city: 'Test',
+          region: 'Test',
+          postalCode: '0000',
+          subtotal: total,
+          discountAmount: 0,
+          shipping: 0,
+          total,
+          status,
+          createdAt: new Date(timestamp),
+        },
+      })
+    const lowBefore = await tx.inventory.count({
+      where: {
+        quantity: { gte: 1, lte: 5 },
+        variant: { active: true, product: { status: 'ACTIVE' } },
+      },
+    })
+    const zeroBefore = await tx.inventory.count({
+      where: {
+        quantity: 0,
+        variant: { active: true, product: { status: 'ACTIVE' } },
+      },
+    })
+    const suffix = randomUUID()
+    const category = await tx.category.create({
+      data: { name: 'Test', slug: suffix },
+    })
+    const productType = await tx.productType.create({
+      data: { name: 'Test', slug: suffix },
+    })
+    const color = await tx.color.create({
+      data: { name: 'Test', slug: suffix, hex: '#000000' },
+    })
+    const size = await tx.size.create({ data: { name: 'Test', code: suffix } })
+    for (const quantity of [0, 1, 5, 6]) {
+      const product = await tx.product.create({
+        data: {
+          name: `Test ${quantity}`,
+          slug: `${suffix}-${quantity}`,
+          description: '',
+          materials: '',
+          careInstructions: '',
+          price: 100,
+          status: 'ACTIVE',
+          categoryId: category.id,
+          productTypeId: productType.id,
+        },
+      })
+      await tx.productVariant.create({
+        data: {
+          sku: `${suffix}-${quantity}`,
+          productId: product.id,
+          colorId: color.id,
+          sizeId: size.id,
+          inventory: { create: { quantity } },
+        },
+      })
+    }
+    const app = createApp(client, {
+      baseUrl: 'http://localhost:5173',
+      mailer: { async send() {} },
+    })
+    const path = '/api/auth/admin/dashboard?from=2026-01-02&to=2026-01-02'
+    expect((await request(app).get(path)).status).toBe(401)
+    expect(
+      (
+        await request(app)
+          .get(path)
+          .set('Cookie', `formlane_session=${customerToken}`)
+      ).status,
+    ).toBe(403)
+    const result = await request(app)
+      .get(path)
+      .set('Cookie', `formlane_session=${token}`)
+    expect(result.status).toBe(200)
+    expect(result.body.totals).toMatchObject({
+      sales: '30001',
+      count: 2,
+      average: '15001',
+    })
+    expect(result.body.totals.lowStockCount).toBe(lowBefore + 2)
+    expect(result.body.totals.outOfStockCount).toBe(zeroBefore + 1)
+    expect(result.body.daily).toEqual([{ date: '2026-01-02', sales: '30001' }])
+    expect(result.body.recent).toHaveLength(3)
+    const empty = await request(app)
+      .get('/api/auth/admin/dashboard?from=2025-01-01&to=2025-01-01')
+      .set('Cookie', `formlane_session=${token}`)
+    expect(empty.body.totals).toMatchObject({
+      sales: '0',
+      count: 0,
+      average: '0',
+    })
+    expect(empty.body.totals.lowStockCount).toBe(
+      result.body.totals.lowStockCount,
+    )
+    expect(empty.body.totals.outOfStockCount).toBe(
+      result.body.totals.outOfStockCount,
+    )
+    expect(empty.body.daily).toEqual([{ date: '2025-01-01', sales: '0' }])
+    for (const query of [
+      'from=2026-02-30&to=2026-03-01',
+      'from=2025-01-01&to=2026-01-02',
+      'from=2026-01-02',
+      'from=2026-01-03&to=2026-01-02',
+    ])
+      expect(
+        (
+          await request(app)
+            .get(`/api/auth/admin/dashboard?${query}`)
+            .set('Cookie', `formlane_session=${token}`)
+        ).status,
+      ).toBe(400)
+    await setLocalAdminRole(client, admin.email, 'CUSTOMER')
+    expect(
+      (await request(app).get(path).set('Cookie', `formlane_session=${token}`))
+        .status,
+    ).toBe(401)
+  }))

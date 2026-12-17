@@ -1,6 +1,10 @@
-import { Prisma, type PrismaClient, type CustomerRole } from '@prisma/client'
+import {
+  type Prisma,
+  type PrismaClient,
+  type CustomerRole,
+} from '@prisma/client'
 import { z } from 'zod'
-import { authorizeAdmin } from './authorization.js'
+import { withAdminSnapshot } from './authorization.js'
 
 type Transaction = Prisma.TransactionClient
 export type Activity = {
@@ -84,48 +88,16 @@ export async function listActivity(
   page: number,
   limit: number,
 ) {
-  // A concurrent role change can invalidate a repeatable-read row lock.
-  // Retry the entire authorization and read against a fresh snapshot.
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await db.$transaction(
-        async (tx) => {
-          const status = await authorizeAdmin(tx, session)
-          if (status !== 200) return { status }
-          const data = await tx.adminActivity.findMany({
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            skip: (page - 1) * limit,
-            take: limit,
-          })
-          const total = await tx.adminActivity.count()
-          return {
-            status: 200 as const,
-            data,
-            pagination: {
-              page,
-              limit,
-              total,
-              totalPages: Math.ceil(total / limit),
-            },
-          }
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-      )
-    } catch (error) {
-      const adapter =
-        error instanceof Prisma.PrismaClientKnownRequestError
-          ? (error.meta?.driverAdapterError as
-              { cause?: { originalCode?: string } } | undefined)
-          : undefined
-      if (
-        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
-        (error.code !== 'P2034' &&
-          !(
-            error.code === 'P2010' && adapter?.cause?.originalCode === '40001'
-          )) ||
-        attempt >= 2
-      )
-        throw error
+  return withAdminSnapshot(db, session, async (tx) => {
+    const data = await tx.adminActivity.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (page - 1) * limit,
+      take: limit,
+    })
+    const total = await tx.adminActivity.count()
+    return {
+      data,
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     }
-  }
+  })
 }

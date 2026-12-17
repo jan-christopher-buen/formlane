@@ -2,6 +2,7 @@ import type { Request, Router } from 'express'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { z } from 'zod'
 import { listActivity } from './activity.js'
+import { dashboard, dashboardRange } from './dashboard.js'
 
 type Session = Prisma.CustomerSessionGetPayload<{ include: { customer: true } }>
 const pagination = z
@@ -16,6 +17,36 @@ export function registerAdmin(
   db: PrismaClient,
   session: (req: Request) => Promise<Session | null>,
 ) {
+  router.get('/admin/dashboard', async (req, res) => {
+    const current = await session(req)
+    if (!current) {
+      res.status(401).json({ error: 'Please sign in.' })
+      return
+    }
+    const input = z
+      .object({
+        from: z.string().optional(),
+        to: z.string().optional(),
+        preset: z.enum(['30']).optional(),
+      })
+      .strict()
+      .safeParse(req.query)
+    const range = input.success
+      ? dashboardRange(input.data.from, input.data.to)
+      : null
+    if (!range) {
+      res.status(400).json({ error: 'Invalid date range.' })
+      return
+    }
+    const result = await dashboard(db, current, range)
+    if (result.status !== 200) {
+      res.status(result.status).json({
+        error: result.status === 401 ? 'Please sign in.' : 'Forbidden',
+      })
+      return
+    }
+    res.set('Cache-Control', 'no-store').json(result)
+  })
   router.get('/admin/activity', async (req, res) => {
     const current = await session(req)
     if (!current) {

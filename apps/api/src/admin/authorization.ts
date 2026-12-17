@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client'
+import { Prisma, type PrismaClient } from '@prisma/client'
 
 /** Lock customer before session, matching login and role provisioning. */
 export async function authorizeAdmin(
@@ -19,4 +19,39 @@ export async function authorizeAdmin(
   })
   if (!current?.customer.verifiedAt) return 401
   return current.customer.role === 'ADMIN' ? 200 : 403
+}
+
+/** Run all reads against one snapshot and retry serialization conflicts from row locks. */
+export async function withAdminSnapshot<T>(
+  db: PrismaClient,
+  session: { id: string; customerId: string },
+  read: (tx: Prisma.TransactionClient) => Promise<T>,
+) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await db.$transaction(
+        async (tx) => {
+          const status = await authorizeAdmin(tx, session)
+          if (status !== 200) return { status }
+          return { status: 200 as const, ...(await read(tx)) }
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      )
+    } catch (error) {
+      const adapter =
+        error instanceof Prisma.PrismaClientKnownRequestError
+          ? (error.meta?.driverAdapterError as
+              { cause?: { originalCode?: string } } | undefined)
+          : undefined
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        (error.code !== 'P2034' &&
+          !(
+            error.code === 'P2010' && adapter?.cause?.originalCode === '40001'
+          )) ||
+        attempt >= 2
+      )
+        throw error
+    }
+  }
 }

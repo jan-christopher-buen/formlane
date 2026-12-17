@@ -282,6 +282,7 @@ model Order {
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt, id])
+  @@index([createdAt, id])
 }
 
 model OrderItem {
