@@ -25,7 +25,7 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 - A visitor can browse the storefront and public catalog on mobile and desktop, including search and product availability.
 - `GET /api/health` returns HTTP 200 with `{"status":"ok"}`; an unknown route returns JSON with HTTP 404.
 - Unit tests run without a database; database integration tests use a separate test database.
-- A verified customer can select an in-stock variant, complete a sandbox order, and review owned order history; administrator access and activity retrieval are available; administrative order and inventory tools remain planned.
+- A verified customer can select an in-stock variant, complete a sandbox order, and review owned order history; administrator dashboard analytics and activity retrieval are available; administrative management tools remain planned.
 
 ## Scope and roadmap
 

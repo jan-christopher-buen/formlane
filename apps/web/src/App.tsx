@@ -15,6 +15,7 @@ import { CheckoutPage, CheckoutHeader } from './checkout/CheckoutPage'
 import checkoutStyles from './checkout/Checkout.module.css'
 import { Confirmation } from './checkout/Confirmation'
 import { Orders } from './checkout/Orders'
+import { Admin } from './admin/Admin'
 
 function Layout({ children }: { children: ReactNode }) {
   return (
@@ -60,6 +61,23 @@ function RoutedApp() {
         </button>
       </p>
     )
+  if (path === '/admin' || path === '/admin/activity') {
+    if (!auth.customer)
+      return (
+        <main>
+          <p>
+            Please{' '}
+            <a
+              href={`/sign-in?returnTo=${encodeURIComponent(path + location.search)}`}
+            >
+              sign in
+            </a>{' '}
+            to access administration.
+          </p>
+        </main>
+      )
+    return <Admin key={auth.customer.id} />
+  }
   const protectedPage =
     ['/account', '/account/security', '/review-bag'].includes(path) ||
     path === '/account/orders' ||

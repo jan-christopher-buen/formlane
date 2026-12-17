@@ -1,0 +1,5 @@
+# Administrator analytics API
+
+`GET /api/auth/admin/dashboard` requires a verified administrator session. It returns 401 for a missing, expired or revoked session, and 403 for a valid non-administrator session. Responses are not cacheable. Requests may include both `from` and `to` as inclusive `YYYY-MM-DD` Manila calendar dates, up to 366 days; an invalid range returns 400. With neither parameter, the API selects the last seven Manila days, including today. `preset=30` is an optional display hint used with explicit dates.
+
+The response contains the administrator's ID and first name, the effective date range, `totals` (sales and average in centavos as decimal integer strings, eligible order count, low-stock count and out-of-stock count), daily sales as centavo strings, up to five low-stock variants and up to five recent orders. Averages round to the nearest centavo. Cancelled orders are excluded from totals and daily sales but appear in recent orders. Inventory reflects active variants of active products at the transaction snapshot and is independent of the date range. The existing paginated `/api/auth/admin/activity` endpoint powers the activity log.
