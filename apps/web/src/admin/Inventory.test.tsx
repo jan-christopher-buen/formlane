@@ -72,7 +72,9 @@ it('retries uncertain adjustments with the identical idempotency key and payload
     data: { inventory: { quantity: 5, version: 2 }, replayed: true },
   })
   render(<Inventory />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Adjust stock' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
   await screen.findByText(/Current stock/)
   fireEvent.change(screen.getByLabelText('Quantity'), {
     target: { value: '2' },
@@ -111,10 +113,14 @@ it('preserves a draft on conflict and requires review of fresh stock', async () 
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   request.mockImplementationOnce(() => {
     fresh = true
-    return Promise.reject(new RequestError('Conflict', 409))
+    return Promise.reject(
+      new RequestError('Inventory changed. Refresh and retry.', 409),
+    )
   })
   render(<Inventory />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Adjust stock' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
   await screen.findByText(/Current stock/)
   fireEvent.change(screen.getByLabelText('Quantity'), {
     target: { value: '2' },
@@ -148,7 +154,7 @@ it('keeps a draft when Escape is cancelled and restores focus after discard', as
     .mockReturnValueOnce(false)
     .mockReturnValueOnce(true)
   render(<Inventory />)
-  const opener = await screen.findByRole('button', { name: 'Adjust stock' })
+  const opener = await screen.findByRole('button', { name: /Adjust stock for/ })
   fireEvent.click(opener)
   const quantity = await screen.findByLabelText('Quantity')
   fireEvent.change(quantity, { target: { value: '2' } })
@@ -157,4 +163,342 @@ it('keeps a draft when Escape is cancelled and restores focus after discard', as
   fireEvent.keyDown(document, { key: 'Escape' })
   expect(confirm).toHaveBeenCalledTimes(2)
   await waitFor(() => expect(opener).toHaveFocus())
+})
+it('keeps the starting version when history reveals a concurrent change', async () => {
+  history.replaceState({}, '', '/admin/inventory')
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? {
+              data: url.includes('page=2')
+                ? { ...item, quantity: 5, version: 2 }
+                : item,
+              movements: [],
+              pagination: {
+                ...pagination,
+                page: url.includes('page=2') ? 2 : 1,
+                totalPages: 2,
+              },
+            }
+          : {
+              data: [item],
+              pagination,
+              summary: { inStock: 0, low: 1, out: 0 },
+            },
+    ),
+  )
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  const quantity = await screen.findByLabelText('Quantity')
+  fireEvent.change(quantity, { target: { value: '2' } })
+  fireEvent.change(screen.getByLabelText('Reason'), {
+    target: { value: 'Count' },
+  })
+  fireEvent.click(screen.getAllByRole('button', { name: 'Next' }).at(-1)!)
+  expect(await screen.findByText(/Current stock is 5/)).toBeInTheDocument()
+  expect(quantity).toHaveValue(2)
+  expect(screen.getByRole('button', { name: 'Save adjustment' })).toBeDisabled()
+  expect(request).not.toHaveBeenCalled()
+})
+it('shows an immediate error instead of a negative preview', async () => {
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? { data: item, movements: [], pagination }
+          : {
+              data: [item],
+              pagination,
+              summary: { inStock: 0, low: 1, out: 0 },
+            },
+    ),
+  )
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  await screen.findByLabelText('Quantity')
+  fireEvent.change(screen.getByLabelText('Adjustment type'), {
+    target: { value: 'remove' },
+  })
+  fireEvent.change(screen.getByLabelText('Quantity'), {
+    target: { value: '4' },
+  })
+  expect(
+    screen.getByText('Removal exceeds the available stock.'),
+  ).toBeInTheDocument()
+  expect(screen.getByLabelText('Quantity')).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  )
+  expect(screen.queryByText('-1 units')).not.toBeInTheDocument()
+})
+it('blocks replacement requests if saved recovery data is corrupted', async () => {
+  sessionStorage.setItem('formlane-inventory-intent:admin:variant', '{bad json')
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? { data: item, movements: [], pagination }
+          : {
+              data: [item],
+              pagination,
+              summary: { inStock: 0, low: 1, out: 0 },
+            },
+    ),
+  )
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  expect(
+    await screen.findByText(/could not be safely recovered/),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save adjustment' })).toBeDisabled()
+  expect(
+    sessionStorage.getItem('formlane-inventory-intent:admin:variant'),
+  ).toBe('{bad json')
+})
+it('retains the same pending request across expired sessions and remounts', async () => {
+  history.replaceState({}, '', '/admin/inventory')
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? { data: item, movements: [], pagination }
+          : {
+              data: [item],
+              pagination,
+              summary: { inStock: 0, low: 1, out: 0 },
+            },
+    ),
+  )
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  request
+    .mockRejectedValueOnce(new RequestError('Expired', 401))
+    .mockResolvedValueOnce({
+      data: { inventory: { quantity: 4, version: 2 }, replayed: true },
+    })
+  const view = render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  fireEvent.change(await screen.findByLabelText('Quantity'), {
+    target: { value: '1' },
+  })
+  fireEvent.change(screen.getByLabelText('Reason'), {
+    target: { value: 'Restock' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save adjustment' }))
+  await screen.findByText(/session or administrator access/)
+  const original = request.mock.calls[0]?.[1]
+  view.unmount()
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Retry adjustment' }),
+  )
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+  expect(request.mock.calls[1]?.[1]).toEqual(original)
+})
+it('blocks adjustments if browser storage cannot be read', async () => {
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? { data: item, movements: [], pagination }
+          : {
+              data: [item],
+              pagination,
+              summary: { inStock: 0, low: 1, out: 0 },
+            },
+    ),
+  )
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw Error('storage unavailable')
+  })
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  expect(
+    await screen.findByText(/could not be safely recovered/),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save adjustment' })).toBeDisabled()
+})
+it('does not load another administrator’s pending request', async () => {
+  sessionStorage.setItem('formlane-inventory-intent:other:variant', '{corrupt')
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? { data: item, movements: [], pagination }
+          : {
+              data: [item],
+              pagination,
+              summary: { inStock: 0, low: 1, out: 0 },
+            },
+    ),
+  )
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  await screen.findByLabelText('Quantity')
+  expect(
+    screen.queryByText(/could not be safely recovered/),
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save adjustment' })).toBeEnabled()
+})
+it('does not replace newer stock with an older history response', async () => {
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? {
+              data: url.includes('page=2')
+                ? { ...item, quantity: 10, version: 2 }
+                : { ...item, version: 3 },
+              movements: [],
+              pagination: {
+                ...pagination,
+                page: url.includes('page=2') ? 2 : 1,
+                totalPages: 2,
+              },
+            }
+          : {
+              data: [item],
+              pagination,
+              summary: { inStock: 0, low: 1, out: 0 },
+            },
+    ),
+  )
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  fireEvent.change(await screen.findByLabelText('Quantity'), {
+    target: { value: '1' },
+  })
+  fireEvent.change(screen.getByLabelText('Reason'), {
+    target: { value: 'Count' },
+  })
+  fireEvent.click(screen.getAllByRole('button', { name: 'Next' }).at(-1)!)
+  await screen.findByText('Page 2 of 2')
+  expect(screen.queryByText(/Current stock is 10/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save adjustment' })).toBeEnabled()
+})
+it('warns before an addition overflows the inventory limit', async () => {
+  const maximum = { ...item, quantity: 2147483647 }
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? { data: maximum, movements: [], pagination }
+          : {
+              data: [maximum],
+              pagination,
+              summary: { inStock: 1, low: 0, out: 0 },
+            },
+    ),
+  )
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  fireEvent.change(await screen.findByLabelText('Quantity'), {
+    target: { value: '1' },
+  })
+  expect(
+    screen.getByText('The resulting stock exceeds the maximum quantity.'),
+  ).toBeInTheDocument()
+  expect(screen.queryByText('2147483648 units')).not.toBeInTheDocument()
+})
+it('does not send an adjustment when saving recovery data fails', async () => {
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? { data: item, movements: [], pagination }
+          : {
+              data: [item],
+              pagination,
+              summary: { inStock: 0, low: 1, out: 0 },
+            },
+    ),
+  )
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw Error('storage unavailable')
+  })
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  fireEvent.change(await screen.findByLabelText('Quantity'), {
+    target: { value: '1' },
+  })
+  fireEvent.change(screen.getByLabelText('Reason'), {
+    target: { value: 'Count' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save adjustment' }))
+  expect(
+    await screen.findByText(/Unable to safely save this request/),
+  ).toBeInTheDocument()
+  expect(request).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('Quantity')).toHaveValue(1)
+})
+it('retains an unresolved key when the server reports an idempotency conflict', async () => {
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? { data: item, movements: [], pagination }
+          : {
+              data: [item],
+              pagination,
+              summary: { inStock: 0, low: 1, out: 0 },
+            },
+    ),
+  )
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  request.mockRejectedValueOnce(
+    new RequestError(
+      'Idempotency key already used for a different adjustment.',
+      409,
+    ),
+  )
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  fireEvent.change(await screen.findByLabelText('Quantity'), {
+    target: { value: '1' },
+  })
+  fireEvent.change(screen.getByLabelText('Reason'), {
+    target: { value: 'Count' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save adjustment' }))
+  expect(await screen.findByText(/request key conflicts/)).toBeInTheDocument()
+  expect(
+    sessionStorage.getItem('formlane-inventory-intent:admin:variant'),
+  ).not.toBeNull()
+  expect(
+    screen.getByRole('button', { name: 'Retry adjustment' }),
+  ).toBeInTheDocument()
 })
