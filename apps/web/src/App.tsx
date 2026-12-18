@@ -64,6 +64,7 @@ function RoutedApp() {
   if (
     path === '/admin' ||
     path === '/admin/activity' ||
+    path === '/admin/inventory' ||
     path === '/admin/products' ||
     path === '/admin/products/new' ||
     /^\/admin\/products\/[^/]+\/edit$/.test(path)
