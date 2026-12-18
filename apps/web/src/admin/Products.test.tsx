@@ -426,8 +426,13 @@ it('reorders images with the keyboard-accessible primary action', async () => {
   })
   render(<Products />)
   const buttons = await screen.findAllByRole('button', { name: 'Make primary' })
+  buttons[1]!.focus()
   fireEvent.click(buttons[1]!)
+  buttons[1]!.blur()
   expect(await screen.findByText('Images updated.')).toBeInTheDocument()
+  await waitFor(() =>
+    expect(document.activeElement).toContainElement(screen.getByAltText('Two')),
+  )
   const call = api.mock.calls.find(
     ([url, init]) => String(url).endsWith('/images') && init?.method === 'PUT',
   )

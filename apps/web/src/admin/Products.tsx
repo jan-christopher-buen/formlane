@@ -501,6 +501,7 @@ function EditorForm({
     [busy, setBusy] = useState(false),
     [errors, setErrors] = useState<Partial<Record<keyof Fields, string>>>({})
   const pending = useRef(false)
+  const mutationFocus = useRef<HTMLElement | null>(null)
   const [notice, setNotice] = useState('')
   const [needsRefresh, setNeedsRefresh] = useState(false)
   const returnToParam = new URLSearchParams(location.search).get('returnTo')
@@ -509,6 +510,26 @@ function EditorForm({
       ? returnToParam
       : '/admin/products'
   const dirty = JSON.stringify(fields) !== baseline.current
+  useEffect(() => {
+    if (busy || !mutationFocus.current) return
+    const previous = mutationFocus.current
+    mutationFocus.current = null
+    if (
+      document.activeElement !== document.body &&
+      !(document.activeElement === previous && previous.matches(':disabled'))
+    )
+      return
+    if (previous.isConnected && !previous.matches(':disabled')) {
+      previous.focus()
+      return
+    }
+    const image = previous.closest<HTMLElement>(`.${styles.imageItem}`)
+    if (image?.isConnected) image.focus()
+    else
+      document
+        .querySelector<HTMLInputElement>('#product-editor input[type="file"]')
+        ?.focus()
+  }, [busy])
   useEffect(() => {
     if (!dirty) return
     const unload = (event: BeforeUnloadEvent) => {
@@ -539,6 +560,10 @@ function EditorForm({
     method: 'POST' | 'PUT',
   ) => {
     if (!saved || pending.current || needsRefresh) return false
+    mutationFocus.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
     pending.current = true
     setBusy(true)
     setError('')
@@ -600,6 +625,10 @@ function EditorForm({
   }
   const manageVariant = async (variantId: string | null, body: object) => {
     if (!saved || pending.current || needsRefresh) return
+    mutationFocus.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
     pending.current = true
     setBusy(true)
     setError('')
@@ -1108,7 +1137,11 @@ function ImageManager({
     <div className={styles.imageManager}>
       {images.length ? (
         images.map((item, index) => (
-          <div className={styles.imageItem} key={item.id ?? item.path}>
+          <div
+            className={styles.imageItem}
+            key={item.id ?? item.path}
+            tabIndex={-1}
+          >
             <ResponsiveImage
               path={item.path}
               alt={item.alt}
