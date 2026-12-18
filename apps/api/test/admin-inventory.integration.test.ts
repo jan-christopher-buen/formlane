@@ -46,7 +46,14 @@ const body = (version: number, adjustment: number, key = randomUUID()) => ({
   reason: 'Stock count',
   idempotencyKey: key.replaceAll('-', ''),
 })
+let verifiedDatabase = false
 beforeAll(async () => {
+  const identity = await db.$queryRaw<
+    Array<{ name: string }>
+  >`SELECT current_database() AS name`
+  if (identity[0]?.name !== new URL(url).pathname.slice(1))
+    throw new Error('Unexpected test database')
+  verifiedDatabase = true
   const category = await db.category.create({
     data: { name: 'Inventory fixture', slug: tag },
   })
@@ -108,6 +115,7 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   try {
+    if (!verifiedDatabase) return
     await db.customer.deleteMany({
       where: { id: { in: [adminId, customerId] } },
     })
