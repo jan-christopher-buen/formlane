@@ -10,6 +10,8 @@ const metadata = z.object({
   data: z.object({
     categories: z.array(option),
     productTypes: z.array(option),
+    colors: z.array(option).default([]),
+    sizes: z.array(option).default([]),
   }),
 })
 const image = z.object({
@@ -35,10 +37,14 @@ const product = z.object({
   variants: z.array(
     z.object({
       id: z.string(),
+      version: z.number().int().optional(),
+      colorId: z.string().optional(),
+      sizeId: z.string().optional(),
       active: z.boolean(),
       sku: z.string(),
       color: option,
       size: z.object({ name: z.string() }),
+      inventory: z.object({ quantity: z.number().int() }).nullable().optional(),
     }),
   ),
 })
@@ -536,11 +542,13 @@ function EditorForm({
     pending.current = true
     setBusy(true)
     setError('')
+    setNotice('')
     try {
       const csrfResponse = await auth.authenticatedFetch(
         '/api/auth/csrf',
         { cache: 'no-store', headers: { 'X-Formlane-Account': accountId } },
         accountId,
+        true,
       )
       if (!csrfResponse.ok) throw new Error('Could not verify the request.')
       const { csrfToken } = z
@@ -561,6 +569,7 @@ function EditorForm({
           body: body instanceof FormData ? body : JSON.stringify(body),
         },
         accountId,
+        true,
       )
       const result: unknown = await response.json()
       if (!response.ok) {
@@ -589,6 +598,46 @@ function EditorForm({
       setBusy(false)
     }
   }
+  const manageVariant = async (variantId: string | null, body: object) => {
+    if (!saved || pending.current || needsRefresh) return
+    pending.current = true
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await auth.request(
+        `/admin/products/${encodeURIComponent(saved.id)}/variants${variantId ? `/${encodeURIComponent(variantId)}` : ''}`,
+        body,
+        variantId ? 'PATCH' : 'POST',
+        accountId,
+        true,
+      )
+      const response = await auth.authenticatedFetch(
+        `/api/auth/admin/products/${encodeURIComponent(saved.id)}`,
+        { cache: 'no-store', headers: { 'X-Formlane-Account': accountId } },
+        accountId,
+        true,
+      )
+      if (!response.ok) throw new Error('Could not refresh the product.')
+      const latest = detailSchema.parse(await response.json()).data
+      if (JSON.stringify(toFields(latest)) !== JSON.stringify(toFields(saved)))
+        throw new Error(
+          'Product details changed elsewhere. Copy your unsaved changes and reload.',
+        )
+      setSaved(latest)
+      setNotice('Variant updated.')
+    } catch (e) {
+      setNeedsRefresh(true)
+      setError(
+        e instanceof Error
+          ? `${e.message} Reload to check the latest product before retrying.`
+          : 'Could not update variant. Reload before retrying.',
+      )
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
   const refreshProduct = async () => {
     if (!saved || pending.current) return
     pending.current = true
@@ -598,6 +647,7 @@ function EditorForm({
         `/api/auth/admin/products/${encodeURIComponent(saved.id)}`,
         { cache: 'no-store', headers: { 'X-Formlane-Account': accountId } },
         accountId,
+        true,
       )
       if (!response.ok) throw new Error('Unable to refresh product. Try again.')
       const latest = detailSchema.parse(await response.json()).data
@@ -651,6 +701,7 @@ function EditorForm({
             { ...fields, price, ...(saved ? { version: saved.version } : {}) },
             saved ? 'PATCH' : 'POST',
             accountId,
+            true,
           ),
         )
       setSaved(result.data)
@@ -703,6 +754,7 @@ function EditorForm({
             { version: saved.version },
             'POST',
             accountId,
+            true,
           ),
         )
       setSaved(result.data)
@@ -823,19 +875,15 @@ function EditorForm({
               </section>
               <section className={styles.panel}>
                 <h2>Variants</h2>
-                {saved?.variants.length ? (
-                  <ul>
-                    {saved.variants.map((v) => (
-                      <li key={v.id}>
-                        {v.color.name} · {v.size.name} — {v.sku}
-                        {!v.active && ' (inactive)'}
-                      </li>
-                    ))}
-                  </ul>
+                {saved ? (
+                  <VariantManager
+                    product={saved}
+                    options={meta}
+                    onChange={manageVariant}
+                  />
                 ) : (
-                  <p>No variants yet.</p>
+                  <p>Save the draft to manage variants.</p>
                 )}
-                <p>Variant management will be available in a future update.</p>
               </section>
             </div>
             <div className={styles.column}>
@@ -1207,6 +1255,161 @@ function ImageManager({
       <button type="button" onClick={upload}>
         Upload image
       </button>
+    </div>
+  )
+}
+
+function VariantManager({
+  product: current,
+  options,
+  onChange,
+}: {
+  product: Product
+  options: Metadata
+  onChange: (id: string | null, body: object) => Promise<void>
+}) {
+  const [editing, setEditing] = useState<string | null>(null),
+    [sku, setSku] = useState(''),
+    [color, setColor] = useState(''),
+    [size, setSize] = useState(''),
+    [active, setActive] = useState(true),
+    [error, setError] = useState('')
+  const reset = () => {
+    setEditing(null)
+    setSku('')
+    setColor('')
+    setSize('')
+    setActive(true)
+    setError('')
+  }
+  const edit = (v: Product['variants'][number]) => {
+    setEditing(v.id)
+    setSku(v.sku)
+    setColor(v.colorId ?? v.color.id)
+    setSize(v.sizeId ?? '')
+    setActive(v.active)
+    setError('')
+  }
+  const submit = () => {
+    const normalized = sku.trim().toUpperCase()
+    if (!/^[A-Z0-9][A-Z0-9._-]{0,79}$/.test(normalized) || !color || !size) {
+      setError('Enter a valid SKU and choose a color and size.')
+      return
+    }
+    if (
+      current.variants.some(
+        (v) => v.id !== editing && v.sku.trim().toUpperCase() === normalized,
+      )
+    ) {
+      setError('This SKU is already used by this product.')
+      return
+    }
+    if (
+      current.variants.some(
+        (v) => v.id !== editing && v.colorId === color && v.sizeId === size,
+      )
+    ) {
+      setError('This color and size combination already exists.')
+      return
+    }
+    const selected = current.variants.find((v) => v.id === editing)
+    if (editing && !selected?.version) {
+      setError('Variant version is unavailable. Reload before editing.')
+      return
+    }
+    setError('')
+    void onChange(editing, {
+      productVersion: current.version,
+      ...(selected ? { version: selected.version } : {}),
+      sku: normalized,
+      colorId: color,
+      sizeId: size,
+      active,
+    })
+  }
+  return (
+    <div className={styles.variantManager}>
+      {current.variants.length ? (
+        <ul>
+          {current.variants.map((v) => (
+            <li key={v.id}>
+              {v.color.name} · {v.size.name} — {v.sku} ·{' '}
+              {v.inventory
+                ? `${v.inventory.quantity} in stock`
+                : 'Stock unavailable'}{' '}
+              · {v.active ? 'Active' : 'Inactive'}{' '}
+              <button
+                type="button"
+                onClick={() => edit(v)}
+                aria-label={`Edit variant ${v.sku}`}
+              >
+                Edit
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No variants yet.</p>
+      )}
+      <h3>{editing ? 'Edit variant' : 'Add variant'}</h3>
+      <label>
+        SKU
+        <input
+          value={sku}
+          maxLength={80}
+          onChange={(e) => setSku(e.target.value)}
+        />
+      </label>
+      <label>
+        Color
+        <select
+          aria-label="Color"
+          value={color}
+          onChange={(e) => setColor(e.target.value)}
+        >
+          <option value="">Select color</option>
+          {options.colors.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Size
+        <select
+          aria-label="Size"
+          value={size}
+          onChange={(e) => setSize(e.target.value)}
+        >
+          <option value="">Select size</option>
+          {options.sizes.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={active}
+          onChange={(e) => setActive(e.target.checked)}
+        />{' '}
+        Active
+      </label>
+      <p>Stock is read-only. New variants start with zero stock.</p>
+      {error && <p role="alert">{error}</p>}
+      <div className={styles.imageControls}>
+        <button type="button" onClick={submit}>
+          {editing ? 'Save variant' : 'Add variant'}
+        </button>
+        {editing && (
+          <button type="button" onClick={reset}>
+            Cancel
+          </button>
+        )}
+      </div>
     </div>
   )
 }

@@ -94,6 +94,7 @@ it('validates fields and creates a draft with exact centavos', async () => {
       expect.objectContaining({ price: 149050 }),
       'POST',
       'admin',
+      true,
     ),
   )
   expect(await screen.findByText(/Before publishing/)).toHaveTextContent(
@@ -174,6 +175,7 @@ it('publishes an eligible draft and archives and restores it', async () => {
     { version: 3 },
     'POST',
     'admin',
+    true,
   )
 })
 
@@ -336,4 +338,180 @@ it('uploads an image without discarding unsaved product fields', async () => {
   expect(await screen.findByText('Images updated.')).toBeInTheDocument()
   expect(screen.getByLabelText('Product name')).toHaveValue('Unsaved name')
   expect(screen.getByAltText('Shirt')).toBeInTheDocument()
+})
+it('adds a variant and refreshes the product version without losing form edits', async () => {
+  history.replaceState({}, '', '/admin/products/seed-product-shirt/edit')
+  const options = {
+    data: {
+      ...metadata.data,
+      colors: [{ id: 'seed-color-ink', name: 'Ink' }],
+      sizes: [{ id: 'seed-size-M', name: 'Medium' }],
+    },
+  }
+  let reads = 0
+  api.mockImplementation((url: string) => {
+    if (url.includes('metadata')) return response(options)
+    reads++
+    return response({
+      data:
+        reads > 1
+          ? {
+              ...product,
+              version: 2,
+              variants: [
+                {
+                  id: 'seed-variant-shirt',
+                  version: 1,
+                  sku: 'SKU-M',
+                  colorId: 'seed-color-ink',
+                  sizeId: 'seed-size-M',
+                  active: true,
+                  color: { id: 'seed-color-ink', name: 'Ink' },
+                  size: { name: 'Medium' },
+                  inventory: { quantity: 0 },
+                },
+              ],
+            }
+          : product,
+    })
+  })
+  request.mockResolvedValue({ data: {} })
+  render(<Products />)
+  fireEvent.change(await screen.findByLabelText('Product name'), {
+    target: { value: 'Unsaved name' },
+  })
+  fireEvent.change(screen.getByLabelText('SKU'), { target: { value: 'sku-m' } })
+  fireEvent.change(screen.getByLabelText('Color'), {
+    target: { value: 'seed-color-ink' },
+  })
+  fireEvent.change(screen.getByLabelText('Size'), {
+    target: { value: 'seed-size-M' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Add variant' }))
+  expect(await screen.findByText('Variant updated.')).toBeInTheDocument()
+  expect(screen.getByLabelText('Product name')).toHaveValue('Unsaved name')
+  expect(request).toHaveBeenCalledWith(
+    '/admin/products/seed-product-shirt/variants',
+    expect.objectContaining({ productVersion: 1, sku: 'SKU-M' }),
+    'POST',
+    'admin',
+    true,
+  )
+  expect(screen.getByText(/0 in stock/)).toBeInTheDocument()
+})
+it('reorders images with the keyboard-accessible primary action', async () => {
+  history.replaceState({}, '', '/admin/products/seed-product-shirt/edit')
+  const pictures = [
+    {
+      id: 'seed-image-one',
+      path: '/images/one.webp',
+      alt: 'One',
+      colorId: null,
+    },
+    {
+      id: 'seed-image-two',
+      path: '/images/two.webp',
+      alt: 'Two',
+      colorId: null,
+    },
+  ]
+  api.mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('metadata')) return response(metadata)
+    if (url.includes('/csrf')) return response({ csrfToken: 'test' })
+    if (url.endsWith('/images') && init?.method === 'PUT')
+      return response({
+        data: { ...product, version: 2, images: [pictures[1], pictures[0]] },
+      })
+    return response({ data: { ...product, images: pictures } })
+  })
+  render(<Products />)
+  const buttons = await screen.findAllByRole('button', { name: 'Make primary' })
+  fireEvent.click(buttons[1]!)
+  expect(await screen.findByText('Images updated.')).toBeInTheDocument()
+  const call = api.mock.calls.find(
+    ([url, init]) => String(url).endsWith('/images') && init?.method === 'PUT',
+  )
+  expect(
+    JSON.parse(call![1].body).images.map((i: { id: string }) => i.id),
+  ).toEqual(['seed-image-two', 'seed-image-one'])
+})
+it('requires a fresh read after an uncertain image request while preserving edits', async () => {
+  history.replaceState({}, '', '/admin/products/seed-product-shirt/edit')
+  api.mockImplementation((url: string) =>
+    url.endsWith('/images')
+      ? Promise.reject(new Error('Connection lost'))
+      : response(
+          url.includes('metadata')
+            ? metadata
+            : url.includes('/csrf')
+              ? { csrfToken: 'test' }
+              : { data: product },
+        ),
+  )
+  render(<Products />)
+  fireEvent.change(await screen.findByLabelText('Product name'), {
+    target: { value: 'Keep this edit' },
+  })
+  fireEvent.change(screen.getByLabelText('Image file'), {
+    target: { files: [new File(['x'], 'x.png', { type: 'image/png' })] },
+  })
+  fireEvent.change(screen.getByLabelText('New image alt text'), {
+    target: { value: 'Photo' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Upload image' }))
+  expect(
+    await screen.findByRole('button', { name: 'Refresh product' }),
+  ).toBeInTheDocument()
+  expect(screen.getByLabelText('Product name')).toHaveValue('Keep this edit')
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh product' }))
+  expect(await screen.findByText(/Product refreshed/)).toBeInTheDocument()
+  expect(screen.getByLabelText('Product name')).toHaveValue('Keep this edit')
+})
+it('submits variant and product versions when editing and preserves fields on conflict', async () => {
+  history.replaceState({}, '', '/admin/products/seed-product-shirt/edit')
+  const options = {
+    data: {
+      ...metadata.data,
+      colors: [{ id: 'seed-color-ink', name: 'Ink' }],
+      sizes: [{ id: 'seed-size-M', name: 'Medium' }],
+    },
+  }
+  const variant = {
+    id: 'seed-variant-shirt',
+    version: 4,
+    sku: 'SKU-M',
+    colorId: 'seed-color-ink',
+    sizeId: 'seed-size-M',
+    active: true,
+    color: { id: 'seed-color-ink', name: 'Ink' },
+    size: { name: 'Medium' },
+    inventory: { quantity: 7 },
+  }
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? options
+        : { data: { ...product, version: 3, variants: [variant] } },
+    ),
+  )
+  request.mockRejectedValue(new RequestError('Product changed', 409))
+  render(<Products />)
+  fireEvent.change(await screen.findByLabelText('Product name'), {
+    target: { value: 'Keep my edit' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Edit variant SKU-M' }))
+  fireEvent.change(screen.getByLabelText('SKU'), {
+    target: { value: 'SKU-NEW' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save variant' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Product changed')
+  expect(request).toHaveBeenCalledWith(
+    '/admin/products/seed-product-shirt/variants/seed-variant-shirt',
+    expect.objectContaining({ productVersion: 3, version: 4, sku: 'SKU-NEW' }),
+    'PATCH',
+    'admin',
+    true,
+  )
+  expect(screen.getByLabelText('Product name')).toHaveValue('Keep my edit')
+  expect(screen.getByLabelText('SKU')).toHaveValue('SKU-NEW')
 })

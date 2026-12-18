@@ -405,3 +405,15 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.variantManager {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.variantManager li {
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.variantManager input[type='checkbox'] {
+  width: auto;
+}

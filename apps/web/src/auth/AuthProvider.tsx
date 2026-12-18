@@ -23,11 +23,13 @@ type Auth = {
     body: unknown,
     method?: string,
     expectedId?: string,
+    preserveOnUnauthorized?: boolean,
   ) => Promise<unknown>
   authenticatedFetch: (
     url: string,
     options: RequestInit,
     expectedId: string,
+    preserveOnUnauthorized?: boolean,
   ) => Promise<Response>
   refresh: () => Promise<Customer | null>
   logout: () => Promise<void>
@@ -104,9 +106,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [refresh])
   const authenticatedFetch = useCallback(
-    async (url: string, options: RequestInit, expectedId: string) => {
+    async (
+      url: string,
+      options: RequestInit,
+      expectedId: string,
+      preserveOnUnauthorized = false,
+    ) => {
       const response = await fetch(url, options)
-      if (response.status === 401 && customerRef.current?.id === expectedId) {
+      if (
+        !preserveOnUnauthorized &&
+        response.status === 401 &&
+        customerRef.current?.id === expectedId
+      ) {
         try {
           await refresh()
         } catch {
@@ -123,6 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: unknown,
       method = 'POST',
       expectedId?: string,
+      preserveOnUnauthorized = false,
     ) => {
       const csrfRes = await fetch('/api/auth/csrf', { cache: 'no-store' })
       if (!csrfRes.ok)
@@ -144,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         cache: 'no-store',
       })
       if (
+        !preserveOnUnauthorized &&
         response.status === 401 &&
         accountId &&
         customerRef.current?.id === accountId
