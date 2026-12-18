@@ -1,3 +1,4 @@
+import { removeFixtureMovements } from './cleanup-inventory.js'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PrismaClient, type Prisma } from '@prisma/client'
@@ -104,6 +105,14 @@ afterAll(async () => {
     await db.customer.deleteMany({
       where: { id: { in: [admin.id, other.id, customer.id] } },
     })
+    const variants = await db.productVariant.findMany({
+      where: { product: { categoryId: category.id } },
+      select: { id: true },
+    })
+    await removeFixtureMovements(
+      db,
+      variants.map((v) => v.id),
+    )
     await db.product.deleteMany({ where: { categoryId: category.id } })
     await db.category.delete({ where: { id: category.id } })
     await db.productType.delete({ where: { id: productType.id } })

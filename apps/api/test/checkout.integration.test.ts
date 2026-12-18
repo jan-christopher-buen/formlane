@@ -1,3 +1,4 @@
+import { removeFixtureMovements } from './cleanup-inventory.js'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { PrismaClient } from '@prisma/client'
@@ -6,6 +7,7 @@ import request from 'supertest'
 import { createApp } from '../src/app.js'
 import { digest, opaqueToken } from '../src/auth/security.js'
 import { requireTestDatabaseUrl } from '../src/test-database-url.js'
+import { adjust } from '../src/admin/inventory/service.js'
 
 const url = requireTestDatabaseUrl(
   process.env.TEST_DATABASE_URL,
@@ -161,6 +163,7 @@ afterAll(async () => {
     await removeOrders()
     await db.customer.deleteMany({ where: { id: { in: users } } })
     await db.discount.deleteMany({ where: { id: tag + 'discount' } })
+    await removeFixtureMovements(db, [tag + 'variant'])
     await db.product.deleteMany({ where: { id: tag + 'product' } })
     await db.category.deleteMany({ where: { id: tag + 'cat' } })
     await db.productType.deleteMany({ where: { id: tag + 'type' } })
@@ -390,6 +393,16 @@ describe('checkout and orders', () => {
       b.post('/api/auth/checkout/orders').send(payload(p2.body)),
     ])
     expect([r1.status, r2.status].sort()).toEqual([200, 409])
+    const completed = r1.status === 200 ? r1 : r2
+    const movements = await db.inventoryMovement.findMany({
+      where: { reference: completed.body.reference, reason: 'CHECKOUT' },
+    })
+    expect(movements).toHaveLength(1)
+    expect(movements[0]).toMatchObject({
+      quantityBefore: 1,
+      adjustment: -1,
+      quantityAfter: 0,
+    })
     expect(
       (
         await db.inventory.findUniqueOrThrow({
@@ -403,6 +416,52 @@ describe('checkout and orders', () => {
     expect(
       await db.customerCartItem.count({ where: { customerId: { in: users } } }),
     ).toBe(1)
+  })
+  it('serializes an inventory adjustment against checkout of the final unit', async () => {
+    await db.customer.update({
+      where: { id: users[1] },
+      data: { role: 'ADMIN' },
+    })
+    try {
+      await db.inventory.update({
+        where: { variantId: tag + 'variant' },
+        data: { quantity: 1 },
+      })
+      await cart(users[0]!)
+      const quote = (await preview(a)).body
+      const stock = await db.inventory.findUniqueOrThrow({
+        where: { variantId: tag + 'variant' },
+      })
+      const session = await db.customerSession.findFirstOrThrow({
+        where: { customerId: users[1] },
+      })
+      const [order, adjustment] = await Promise.allSettled([
+        a.post('/api/auth/checkout/orders').send(payload(quote)),
+        adjust(db, { id: session.id, customerId: users[1]! }, tag + 'variant', {
+          version: stock.version,
+          adjustment: -1,
+          reason: 'Count',
+          idempotencyKey: randomUUID(),
+        }),
+      ])
+      const orderStatus =
+        order.status === 'fulfilled' ? order.value.status : 500
+      expect(
+        [orderStatus, adjustment.status === 'fulfilled' ? 200 : 409].sort(),
+      ).toEqual([200, 409])
+      expect(
+        (
+          await db.inventory.findUniqueOrThrow({
+            where: { variantId: tag + 'variant' },
+          })
+        ).quantity,
+      ).toBe(0)
+    } finally {
+      await db.customer.update({
+        where: { id: users[1] },
+        data: { role: 'CUSTOMER' },
+      })
+    }
   })
   it('serializes competing discount submissions by the same customer', async () => {
     await cart(users[0]!)

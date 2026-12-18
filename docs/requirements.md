@@ -35,7 +35,7 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 4. Guest wishlist and shopping bag with read-only inventory validation (complete).
 5. Authentication and account synchronization (implemented).
 6. Sandbox checkout, discounts, and customer orders (implemented).
-7. Administrator dashboard and product management include product details, lifecycle, images and variants; inventory adjustments, other tools and deployment remain planned.
+7. Administrator dashboard and product management include product details, lifecycle, images and variants; inventory adjustments are available through protected APIs; the inventory UI, other tools and deployment remain planned.
 
 The MVP excludes real payment processing, live fulfillment integrations, and production deployment until explicitly planned. Sandbox checkout does not process payments.
 
