@@ -502,3 +502,82 @@ it('retains an unresolved key when the server reports an idempotency conflict', 
     screen.getByRole('button', { name: 'Retry adjustment' }),
   ).toBeInTheDocument()
 })
+it('clears a previous success when a new draft starts and fails', async () => {
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? { data: { categories: [] } }
+        : url.includes('/variant?')
+          ? { data: item, movements: [], pagination }
+          : {
+              data: [item],
+              pagination,
+              summary: { inStock: 0, low: 1, out: 0 },
+            },
+    ),
+  )
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  request
+    .mockResolvedValueOnce({
+      data: { inventory: { quantity: 5, version: 2 }, replayed: false },
+    })
+    .mockRejectedValueOnce(new Error('network'))
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  fireEvent.change(await screen.findByLabelText('Quantity'), {
+    target: { value: '2' },
+  })
+  fireEvent.change(screen.getByLabelText('Reason'), {
+    target: { value: 'Restock' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save adjustment' }))
+  expect(await screen.findByText('Stock adjustment saved.')).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('Quantity'), {
+    target: { value: '1' },
+  })
+  expect(screen.queryByText('Stock adjustment saved.')).not.toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('Reason'), {
+    target: { value: 'Count' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save adjustment' }))
+  expect(await screen.findByText(/result is uncertain/)).toBeInTheDocument()
+  expect(screen.queryByText('Stock adjustment saved.')).not.toBeInTheDocument()
+})
+it('does not show stale success when refreshing stock fails', async () => {
+  let detailRequests = 0
+  api.mockImplementation((url: string) => {
+    if (url.includes('metadata')) return response({ data: { categories: [] } })
+    if (url.includes('/variant?')) {
+      detailRequests++
+      return detailRequests === 1
+        ? response({ data: item, movements: [], pagination })
+        : Promise.reject(new Error('Unable to refresh stock.'))
+    }
+    return response({
+      data: [item],
+      pagination,
+      summary: { inStock: 0, low: 1, out: 0 },
+    })
+  })
+  vi.spyOn(window, 'confirm').mockReturnValue(true)
+  request.mockResolvedValueOnce({
+    data: { inventory: { quantity: 4, version: 2 }, replayed: false },
+  })
+  render(<Inventory />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Adjust stock for/ }),
+  )
+  fireEvent.change(await screen.findByLabelText('Quantity'), {
+    target: { value: '1' },
+  })
+  fireEvent.change(screen.getByLabelText('Reason'), {
+    target: { value: 'Count' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save adjustment' }))
+  expect(
+    await screen.findByText('Unable to refresh stock.'),
+  ).toBeInTheDocument()
+  expect(screen.queryByText('Stock adjustment saved.')).not.toBeInTheDocument()
+})

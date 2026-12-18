@@ -128,12 +128,15 @@ export function Adjustment({
         }
       })
       .catch((e) => {
-        if (!c.signal.aborted && generation === requestGeneration.current)
+        if (!c.signal.aborted && generation === requestGeneration.current) {
+          setSuccess('')
           setError(e instanceof Error ? e.message : 'Unable to load stock.')
+        }
       })
     return () => c.abort()
   }, [account, auth.authenticatedFetch, item.variant.id, page, reload])
   const beginDraft = () => {
+    setSuccess('')
     if (!baselineRef.current && detail) {
       const value = {
         quantity: detail.data.quantity,
@@ -155,6 +158,7 @@ export function Adjustment({
     inFlight.current = true
     requestGeneration.current++
     setBusy(true)
+    setSuccess('')
     setError('')
     try {
       const result = await auth.request(
@@ -256,6 +260,7 @@ export function Adjustment({
   }
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    setSuccess('')
     if (busy || !detail || review || recovery.blocked) return
     if (intent) {
       void send(intent)
