@@ -138,6 +138,16 @@ describe('admin product management', () => {
       id: productType.id,
       name: 'Test',
     })
+    expect(response.body.data.colors).toContainEqual({
+      id: color.id,
+      name: 'Test',
+      hex: '#123456',
+    })
+    expect(response.body.data.sizes).toContainEqual({
+      id: size.id,
+      name: 'Test',
+      code: `${tag}-a`,
+    })
   })
   it('authorizes, validates, preserves snapshots and enforces lifecycle and checkout eligibility', async () => {
     expect((await request(app).get('/api/auth/admin/products')).status).toBe(

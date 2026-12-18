@@ -68,7 +68,15 @@ export async function metadata(db: PrismaClient, session: Session) {
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
     })
-    return { data: { categories, productTypes } }
+    const colors = await tx.color.findMany({
+      select: { id: true, name: true, hex: true },
+      orderBy: { name: 'asc' },
+    })
+    const sizes = await tx.size.findMany({
+      select: { id: true, name: true, code: true },
+      orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
+    })
+    return { data: { categories, productTypes, colors, sizes } }
   })
 }
 export async function detail(db: PrismaClient, session: Session, id: string) {
