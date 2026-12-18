@@ -1348,15 +1348,16 @@ function VariantManager({
   const colorInput = useRef<HTMLSelectElement>(null)
   const sizeInput = useRef<HTMLSelectElement>(null)
   const origin = useRef<HTMLButtonElement | null>(null)
-  const editBaseline = useRef('')
+  const editBaseline = useRef(JSON.stringify(['', '', '', true]))
   const editVersions = useRef<{ product: number; variant: number } | null>(null)
   const localDirty =
-    editing !== null &&
     JSON.stringify([sku, color, size, active]) !== editBaseline.current
   useEffect(() => {
     onDirtyChange(localDirty)
   }, [localDirty, onDirtyChange])
   const reset = () => {
+    editBaseline.current = JSON.stringify(['', '', '', true])
+    editVersions.current = null
     setEditing(null)
     setSku('')
     setColor('')
@@ -1368,7 +1369,8 @@ function VariantManager({
   const cancel = () => {
     if (localDirty && !confirm('Discard unsaved variant changes?')) return
     reset()
-    origin.current?.focus()
+    if (editing) origin.current?.focus()
+    else skuInput.current?.focus()
   }
   const edit = (v: Product['variants'][number], button: HTMLButtonElement) => {
     if (localDirty && !confirm('Discard unsaved variant changes?')) return
@@ -1440,9 +1442,9 @@ function VariantManager({
       sizeId: size,
       active,
     }).then((success) => {
-      if (success && editing) {
+      if (success) {
         reset()
-        requestAnimationFrame(() => origin.current?.focus())
+        if (editing) requestAnimationFrame(() => origin.current?.focus())
       }
     })
   }
@@ -1450,7 +1452,7 @@ function VariantManager({
     <div
       className={styles.variantManager}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && editing) {
+        if (event.key === 'Escape' && (editing || localDirty)) {
           event.preventDefault()
           cancel()
         }
@@ -1546,7 +1548,7 @@ function VariantManager({
         <button type="button" onClick={submit}>
           {editing ? 'Save variant' : 'Add variant'}
         </button>
-        {editing && (
+        {(editing || localDirty) && (
           <button type="button" onClick={cancel}>
             Cancel
           </button>

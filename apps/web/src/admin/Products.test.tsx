@@ -712,3 +712,119 @@ it('keeps image alt edits tied to their original product version after refresh',
   )
   expect(JSON.parse(calls[1]![1].body).version).toBe(1)
 })
+
+it('protects a new variant draft when switching, cancelling, escaping and leaving', async () => {
+  history.replaceState({}, '', '/admin/products/seed-product-shirt/edit')
+  const variant = {
+    id: 'seed-variant-shirt',
+    version: 1,
+    sku: 'SKU-M',
+    colorId: 'seed-color-ink',
+    sizeId: 'seed-size-M',
+    active: true,
+    color: { id: 'seed-color-ink', name: 'Ink' },
+    size: { name: 'Medium' },
+    inventory: { quantity: 0 },
+  }
+  api.mockImplementation((url: string) =>
+    response(
+      url.includes('metadata')
+        ? {
+            data: {
+              ...metadata.data,
+              colors: [variant.color],
+              sizes: [{ id: 'seed-size-M', name: 'Medium' }],
+            },
+          }
+        : { data: { ...product, variants: [variant] } },
+    ),
+  )
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  render(<Products />)
+  fireEvent.change(await screen.findByLabelText('SKU'), {
+    target: { value: 'NEW-SKU' },
+  })
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  expect(unload.defaultPrevented).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Edit variant SKU-M' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  fireEvent.keyDown(screen.getByLabelText('SKU'), { key: 'Escape' })
+  expect(confirm).toHaveBeenCalledTimes(3)
+  expect(screen.getByLabelText('SKU')).toHaveValue('NEW-SKU')
+  confirm.mockReturnValue(true)
+  fireEvent.keyDown(screen.getByLabelText('SKU'), { key: 'Escape' })
+  expect(screen.getByLabelText('SKU')).toHaveValue('')
+  const cleanUnload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(cleanUnload)
+  expect(cleanUnload.defaultPrevented).toBe(false)
+})
+
+it('tracks all new variant fields and clears the draft only after successful creation', async () => {
+  history.replaceState({}, '', '/admin/products/seed-product-shirt/edit')
+  const options = {
+    data: {
+      ...metadata.data,
+      colors: [{ id: 'seed-color-ink', name: 'Ink' }],
+      sizes: [{ id: 'seed-size-M', name: 'Medium' }],
+    },
+  }
+  api.mockImplementation((url: string) =>
+    response(url.includes('metadata') ? options : { data: product }),
+  )
+  request.mockResolvedValue({ data: {} })
+  render(<Products />)
+  const active = await screen.findByLabelText('Active')
+  fireEvent.click(active)
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+  fireEvent.click(active)
+  expect(
+    screen.queryByRole('button', { name: 'Cancel' }),
+  ).not.toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('SKU'), {
+    target: { value: 'NEW-SKU' },
+  })
+  fireEvent.change(screen.getByLabelText('Color'), {
+    target: { value: 'seed-color-ink' },
+  })
+  fireEvent.change(screen.getByLabelText('Size'), {
+    target: { value: 'seed-size-M' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Add variant' }))
+  await screen.findByText('Variant updated.')
+  await waitFor(() => expect(screen.getByLabelText('SKU')).toHaveValue(''))
+  expect(
+    screen.queryByRole('button', { name: 'Cancel' }),
+  ).not.toBeInTheDocument()
+})
+
+it('preserves a new variant draft after an interrupted request', async () => {
+  history.replaceState({}, '', '/admin/products/seed-product-shirt/edit')
+  const options = {
+    data: {
+      ...metadata.data,
+      colors: [{ id: 'seed-color-ink', name: 'Ink' }],
+      sizes: [{ id: 'seed-size-M', name: 'Medium' }],
+    },
+  }
+  api.mockImplementation((url: string) =>
+    response(url.includes('metadata') ? options : { data: product }),
+  )
+  request.mockRejectedValue(new Error('Connection lost'))
+  render(<Products />)
+  fireEvent.change(await screen.findByLabelText('SKU'), {
+    target: { value: 'NEW-SKU' },
+  })
+  fireEvent.change(screen.getByLabelText('Color'), {
+    target: { value: 'seed-color-ink' },
+  })
+  fireEvent.change(screen.getByLabelText('Size'), {
+    target: { value: 'seed-size-M' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Add variant' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Connection lost')
+  expect(screen.getByLabelText('SKU')).toHaveValue('NEW-SKU')
+  expect(screen.getByLabelText('Color')).toHaveValue('seed-color-ink')
+  expect(screen.getByLabelText('Size')).toHaveValue('seed-size-M')
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+})
