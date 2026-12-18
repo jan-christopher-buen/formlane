@@ -8,7 +8,16 @@ type Session = { id: string; customerId: string }
 const include = {
   variant: {
     include: {
-      product: { include: { category: true } },
+      product: {
+        include: {
+          category: true,
+          images: {
+            orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
+            take: 1,
+            select: { path: true, alt: true },
+          },
+        },
+      },
       color: true,
       size: true,
     },

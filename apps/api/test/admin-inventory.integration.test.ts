@@ -82,6 +82,12 @@ beforeAll(async () => {
     },
   })
   productId = product.id
+  await db.productImage.createMany({
+    data: [
+      { productId, path: '/images/later.webp', alt: 'Later', displayOrder: 2 },
+      { productId, path: '/images/first.webp', alt: 'First', displayOrder: 0 },
+    ],
+  })
   const variant = await db.productVariant.create({
     data: {
       productId,
@@ -129,6 +135,17 @@ afterAll(async () => {
   }
 })
 describe('admin inventory', () => {
+  it('returns only the first ordered thumbnail in list and detail', async () => {
+    const list = await get(`/api/auth/admin/inventory?search=${tag}`)
+    expect(list.status).toBe(200)
+    expect(list.body.data[0].variant.product.images).toEqual([
+      { path: '/images/first.webp', alt: 'First' },
+    ])
+    const detail = await get(path())
+    expect(detail.body.data.variant.product.images).toEqual([
+      { path: '/images/first.webp', alt: 'First' },
+    ])
+  })
   it('requires administrator authorization and validates input', async () => {
     expect((await request(app).get('/api/auth/admin/inventory')).status).toBe(
       401,
