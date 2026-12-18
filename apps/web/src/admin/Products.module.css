@@ -384,3 +384,24 @@
   height: 40px;
   cursor: pointer;
 }
+.imageManager,
+.imageItem {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.imageItem {
+  border-bottom: 1px solid #ccc;
+  padding-bottom: 16px;
+}
+.imageItem img {
+  width: 100%;
+  max-width: 220px;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.imageControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

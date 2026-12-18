@@ -16,6 +16,7 @@ const image = z.object({
   id: z.string().optional(),
   path: z.string(),
   alt: z.string(),
+  colorId: z.string().nullable().optional(),
 })
 const status = z.enum(['ACTIVE', 'DRAFT', 'ARCHIVED'])
 const product = z.object({
@@ -495,6 +496,7 @@ function EditorForm({
     [errors, setErrors] = useState<Partial<Record<keyof Fields, string>>>({})
   const pending = useRef(false)
   const [notice, setNotice] = useState('')
+  const [needsRefresh, setNeedsRefresh] = useState(false)
   const returnToParam = new URLSearchParams(location.search).get('returnTo')
   const returnTo =
     returnToParam && /^\/admin\/products(?:\?[^#]*)?$/.test(returnToParam)
@@ -526,9 +528,106 @@ function EditorForm({
     setFields((old) => ({ ...old, [key]: value }))
     setErrors((old) => ({ ...old, [key]: undefined }))
   }
+  const manageImages = async (
+    body: FormData | object,
+    method: 'POST' | 'PUT',
+  ) => {
+    if (!saved || pending.current || needsRefresh) return false
+    pending.current = true
+    setBusy(true)
+    setError('')
+    try {
+      const csrfResponse = await auth.authenticatedFetch(
+        '/api/auth/csrf',
+        { cache: 'no-store', headers: { 'X-Formlane-Account': accountId } },
+        accountId,
+      )
+      if (!csrfResponse.ok) throw new Error('Could not verify the request.')
+      const { csrfToken } = z
+        .object({ csrfToken: z.string() })
+        .parse(await csrfResponse.json())
+      const response = await auth.authenticatedFetch(
+        `/api/auth/admin/products/${encodeURIComponent(saved.id)}/images`,
+        {
+          method,
+          cache: 'no-store',
+          headers: {
+            'X-CSRF-Token': csrfToken,
+            'X-Formlane-Account': accountId,
+            ...(body instanceof FormData
+              ? {}
+              : { 'Content-Type': 'application/json' }),
+          },
+          body: body instanceof FormData ? body : JSON.stringify(body),
+        },
+        accountId,
+      )
+      const result: unknown = await response.json()
+      if (!response.ok) {
+        const message = z.object({ error: z.string() }).safeParse(result)
+        throw new Error(
+          response.status === 409
+            ? 'Product changed or image limit reached. Reload before retrying; preserve your unsaved fields.'
+            : message.success
+              ? message.data.error
+              : 'Image update failed.',
+        )
+      }
+      setSaved(z.object({ data: product }).parse(result).data)
+      setNotice('Images updated.')
+      return true
+    } catch (e) {
+      setNeedsRefresh(true)
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Image update failed. Reload to check the result before retrying.',
+      )
+      return false
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+  const refreshProduct = async () => {
+    if (!saved || pending.current) return
+    pending.current = true
+    setBusy(true)
+    try {
+      const response = await auth.authenticatedFetch(
+        `/api/auth/admin/products/${encodeURIComponent(saved.id)}`,
+        { cache: 'no-store', headers: { 'X-Formlane-Account': accountId } },
+        accountId,
+      )
+      if (!response.ok) throw new Error('Unable to refresh product. Try again.')
+      const latest = detailSchema.parse(await response.json()).data
+      if (
+        dirty &&
+        JSON.stringify(toFields(latest)) !== JSON.stringify(toFields(saved))
+      )
+        throw new Error(
+          'Product details changed elsewhere. Copy your unsaved changes before reloading this page.',
+        )
+      setSaved(latest)
+      setNeedsRefresh(false)
+      setError('')
+      setNotice(
+        'Product refreshed. Review the latest images and variants before retrying.',
+      )
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Unable to refresh product. Try again.',
+      )
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
   const save = async (event: FormEvent) => {
     event.preventDefault()
-    if (pending.current) return
+    if (pending.current || needsRefresh) return
     const next: typeof errors = {}
     const price = cents(fields.price)
     if (!fields.name.trim()) next.name = 'Enter a product name.'
@@ -579,7 +678,7 @@ function EditorForm({
     }
   }
   const action = async (operation: 'publish' | 'archive' | 'restore') => {
-    if (!saved || pending.current) return
+    if (!saved || pending.current || needsRefresh) return
     if (dirty) {
       setError('Save your changes before changing product status.')
       return
@@ -656,7 +755,7 @@ function EditorForm({
           )}
           <button
             className={styles.primary}
-            disabled={busy}
+            disabled={busy || needsRefresh}
             type="submit"
             form="product-editor"
           >
@@ -668,6 +767,15 @@ function EditorForm({
         <p className={styles.error} role="alert">
           {error}
         </p>
+      )}
+      {needsRefresh && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void refreshProduct()}
+        >
+          Refresh product
+        </button>
       )}
       {notice && <p role="status">{notice}</p>}
       <form id="product-editor" onSubmit={save} noValidate>
@@ -707,25 +815,11 @@ function EditorForm({
               </section>
               <section className={styles.panel}>
                 <h2>Product images</h2>
-                {saved?.images.length ? (
-                  <div className={styles.images}>
-                    {saved.images.map((i, index) => (
-                      <ResponsiveImage
-                        key={i.id ?? index}
-                        path={i.path}
-                        alt={i.alt}
-                        fallback={
-                          <span className={styles.imageFallback}>
-                            Image unavailable
-                          </span>
-                        }
-                      />
-                    ))}
-                  </div>
+                {saved ? (
+                  <ImageManager product={saved} onChange={manageImages} />
                 ) : (
-                  <p>No product images yet.</p>
+                  <p>Save the draft to manage images.</p>
                 )}
-                <p>Image management will be available in a future update.</p>
               </section>
               <section className={styles.panel}>
                 <h2>Variants</h2>
@@ -881,5 +975,238 @@ function Field({
       )}
       {error && <span className={styles.error}>{error}</span>}
     </label>
+  )
+}
+
+function ImageManager({
+  product: current,
+  onChange,
+}: {
+  product: Product
+  onChange: (
+    body: FormData | object,
+    method: 'POST' | 'PUT',
+  ) => Promise<boolean>
+}) {
+  const [file, setFile] = useState<File | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [alt, setAlt] = useState('')
+  const [colorId, setColorId] = useState('')
+  const [replacement, setReplacement] = useState('')
+  const [validation, setValidation] = useState('')
+  const colors = Array.from(
+    new Map(current.variants.map((v) => [v.color.id, v.color])).values(),
+  )
+  const images = current.images
+  const update = (next: typeof images) => {
+    if (next.some((i) => !i.id || !i.alt.trim())) {
+      setValidation('Every image needs alt text.')
+      return
+    }
+    setValidation('')
+    void onChange(
+      {
+        version: current.version,
+        images: next.map((i) => ({
+          id: i.id,
+          alt: i.alt,
+          colorId: i.colorId ?? null,
+        })),
+      },
+      'PUT',
+    )
+  }
+  const upload = () => {
+    if (!file || !alt.trim()) {
+      setValidation('Choose an image and enter alt text.')
+      return
+    }
+    if (
+      !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
+      file.size > 10 * 1024 * 1024
+    ) {
+      setValidation('Choose a JPEG, PNG or WebP image up to 10 MB.')
+      return
+    }
+    if (!replacement && images.length >= 20) {
+      setValidation('A product can have at most 20 images.')
+      return
+    }
+    const data = new FormData()
+    data.append('version', String(current.version))
+    data.append(
+      'metadata',
+      JSON.stringify([
+        {
+          alt: alt.trim(),
+          colorId: colorId || null,
+          ...(replacement ? { replaceId: replacement } : {}),
+        },
+      ]),
+    )
+    data.append('images', file)
+    setValidation('')
+    void onChange(data, 'POST').then((success) => {
+      if (success) {
+        setFile(null)
+        setAlt('')
+        setColorId('')
+        setReplacement('')
+        if (fileInput.current) fileInput.current.value = ''
+      }
+    })
+  }
+  return (
+    <div className={styles.imageManager}>
+      {images.length ? (
+        images.map((item, index) => (
+          <div className={styles.imageItem} key={item.id ?? item.path}>
+            <ResponsiveImage
+              path={item.path}
+              alt={item.alt}
+              fallback={
+                <span className={styles.imageFallback}>Image unavailable</span>
+              }
+            />
+            <strong>
+              {index === 0 ? 'Primary image' : `Image ${index + 1}`}
+            </strong>
+            <label>
+              Alt text
+              <input
+                defaultValue={item.alt}
+                key={`${item.id}:${item.alt}`}
+                onBlur={(e) => {
+                  if (e.target.value !== item.alt)
+                    update(
+                      images.map((i, n) =>
+                        n === index ? { ...i, alt: e.target.value } : i,
+                      ),
+                    )
+                }}
+              />
+            </label>
+            <label>
+              Image color
+              <select
+                value={item.colorId ?? ''}
+                onChange={(e) =>
+                  update(
+                    images.map((i, n) =>
+                      n === index
+                        ? { ...i, colorId: e.target.value || null }
+                        : i,
+                    ),
+                  )
+                }
+              >
+                <option value="">All colors</option>
+                {colors.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className={styles.imageControls}>
+              <button
+                type="button"
+                disabled={index === 0}
+                onClick={() =>
+                  update([item, ...images.filter((_, n) => n !== index)])
+                }
+              >
+                Make primary
+              </button>
+              <button
+                type="button"
+                disabled={index === 0}
+                onClick={() => {
+                  const next = [...images]
+                  ;[next[index - 1], next[index]] = [
+                    next[index]!,
+                    next[index - 1]!,
+                  ]
+                  update(next)
+                }}
+              >
+                Move earlier
+              </button>
+              <button
+                type="button"
+                disabled={index === images.length - 1}
+                onClick={() => {
+                  const next = [...images]
+                  ;[next[index], next[index + 1]] = [
+                    next[index + 1]!,
+                    next[index]!,
+                  ]
+                  update(next)
+                }}
+              >
+                Move later
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (confirm('Remove this image?'))
+                    update(images.filter((_, n) => n !== index))
+                }}
+              >
+                Remove
+              </button>
+            </div>
+          </div>
+        ))
+      ) : (
+        <p>No product images yet.</p>
+      )}
+      <label>
+        Image file
+        <input
+          type="file"
+          ref={fileInput}
+          accept="image/jpeg,image/png,image/webp"
+          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+        />
+      </label>
+      <label>
+        New image alt text
+        <input
+          value={alt}
+          maxLength={200}
+          onChange={(e) => setAlt(e.target.value)}
+        />
+      </label>
+      <label>
+        New image color
+        <select value={colorId} onChange={(e) => setColorId(e.target.value)}>
+          <option value="">All colors</option>
+          {colors.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Replace image
+        <select
+          value={replacement}
+          onChange={(e) => setReplacement(e.target.value)}
+        >
+          <option value="">Add new image</option>
+          {images.map((i, n) => (
+            <option key={i.id} value={i.id}>
+              Image {n + 1}: {i.alt}
+            </option>
+          ))}
+        </select>
+      </label>
+      {validation && <p role="alert">{validation}</p>}
+      <button type="button" onClick={upload}>
+        Upload image
+      </button>
+    </div>
   )
 }

@@ -307,3 +307,33 @@ it('shows an accessible fallback when a product thumbnail fails', async () => {
   fireEvent.error(await screen.findByAltText('Shirt photo'))
   expect(screen.getByText('Image unavailable')).toBeInTheDocument()
 })
+it('uploads an image without discarding unsaved product fields', async () => {
+  history.replaceState({}, '', '/admin/products/seed-product-shirt/edit')
+  const img = {
+    id: 'seed-image-shirt',
+    path: '/images/shirt.webp',
+    alt: 'Shirt',
+    colorId: null,
+  }
+  api.mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('/csrf')) return response({ csrfToken: 'test' })
+    if (url.endsWith('/images') && init?.method === 'POST')
+      return response({ data: { ...product, version: 2, images: [img] } })
+    return response(url.includes('metadata') ? metadata : { data: product })
+  })
+  render(<Products />)
+  fireEvent.change(await screen.findByLabelText('Product name'), {
+    target: { value: 'Unsaved name' },
+  })
+  const file = new File(['image'], 'photo.png', { type: 'image/png' })
+  fireEvent.change(screen.getByLabelText('Image file'), {
+    target: { files: [file] },
+  })
+  fireEvent.change(screen.getByLabelText('New image alt text'), {
+    target: { value: 'Shirt' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Upload image' }))
+  expect(await screen.findByText('Images updated.')).toBeInTheDocument()
+  expect(screen.getByLabelText('Product name')).toHaveValue('Unsaved name')
+  expect(screen.getByAltText('Shirt')).toBeInTheDocument()
+})
