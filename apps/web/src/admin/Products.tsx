@@ -504,6 +504,7 @@ function EditorForm({
   const mutationFocus = useRef<HTMLElement | null>(null)
   const [notice, setNotice] = useState('')
   const [needsRefresh, setNeedsRefresh] = useState(false)
+  const [variantDirty, setVariantDirty] = useState(false)
   const returnToParam = new URLSearchParams(location.search).get('returnTo')
   const returnTo =
     returnToParam && /^\/admin\/products(?:\?[^#]*)?$/.test(returnToParam)
@@ -531,7 +532,7 @@ function EditorForm({
         ?.focus()
   }, [busy])
   useEffect(() => {
-    if (!dirty) return
+    if (!dirty && !variantDirty) return
     const unload = (event: BeforeUnloadEvent) => {
       event.preventDefault()
     }
@@ -550,7 +551,7 @@ function EditorForm({
       window.removeEventListener('beforeunload', unload)
       document.removeEventListener('click', click, true)
     }
-  }, [dirty])
+  }, [dirty, variantDirty])
   const set = (key: keyof Fields, value: string) => {
     setFields((old) => ({ ...old, [key]: value }))
     setErrors((old) => ({ ...old, [key]: undefined }))
@@ -560,6 +561,10 @@ function EditorForm({
     method: 'POST' | 'PUT',
   ) => {
     if (!saved || pending.current || needsRefresh) return false
+    if (variantDirty) {
+      setError('Save or discard the variant changes before managing images.')
+      return false
+    }
     mutationFocus.current =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -624,7 +629,7 @@ function EditorForm({
     }
   }
   const manageVariant = async (variantId: string | null, body: object) => {
-    if (!saved || pending.current || needsRefresh) return
+    if (!saved || pending.current || needsRefresh) return false
     mutationFocus.current =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -655,6 +660,7 @@ function EditorForm({
         )
       setSaved(latest)
       setNotice('Variant updated.')
+      return true
     } catch (e) {
       setNeedsRefresh(true)
       setError(
@@ -662,6 +668,7 @@ function EditorForm({
           ? `${e.message} Reload to check the latest product before retrying.`
           : 'Could not update variant. Reload before retrying.',
       )
+      return false
     } finally {
       pending.current = false
       setBusy(false)
@@ -688,6 +695,11 @@ function EditorForm({
           'Product details changed elsewhere. Copy your unsaved changes before reloading this page.',
         )
       setSaved(latest)
+      if (!dirty) {
+        const fresh = toFields(latest)
+        setFields(fresh)
+        baseline.current = JSON.stringify(fresh)
+      }
       setNeedsRefresh(false)
       setError('')
       setNotice(
@@ -707,6 +719,10 @@ function EditorForm({
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (pending.current || needsRefresh) return
+    if (variantDirty) {
+      setError('Save or discard the variant changes before saving the product.')
+      return
+    }
     const next: typeof errors = {}
     const price = cents(fields.price)
     if (!fields.name.trim()) next.name = 'Enter a product name.'
@@ -759,6 +775,12 @@ function EditorForm({
   }
   const action = async (operation: 'publish' | 'archive' | 'restore') => {
     if (!saved || pending.current || needsRefresh) return
+    if (variantDirty) {
+      setError(
+        'Save or discard the variant changes before changing product status.',
+      )
+      return
+    }
     if (dirty) {
       setError('Save your changes before changing product status.')
       return
@@ -909,6 +931,7 @@ function EditorForm({
                     product={saved}
                     options={meta}
                     onChange={manageVariant}
+                    onDirtyChange={setVariantDirty}
                   />
                 ) : (
                   <p>Save the draft to manage variants.</p>
@@ -1071,19 +1094,20 @@ function ImageManager({
   const [colorId, setColorId] = useState('')
   const [replacement, setReplacement] = useState('')
   const [validation, setValidation] = useState('')
+  const altVersions = useRef<Record<string, number>>({})
   const colors = Array.from(
     new Map(current.variants.map((v) => [v.color.id, v.color])).values(),
   )
   const images = current.images
-  const update = (next: typeof images) => {
+  const update = (next: typeof images, version = current.version) => {
     if (next.some((i) => !i.id || !i.alt.trim())) {
       setValidation('Every image needs alt text.')
       return
     }
     setValidation('')
-    void onChange(
+    return onChange(
       {
-        version: current.version,
+        version,
         images: next.map((i) => ({
           id: i.id,
           alt: i.alt,
@@ -1156,14 +1180,22 @@ function ImageManager({
               Alt text
               <input
                 defaultValue={item.alt}
-                key={`${item.id}:${item.alt}`}
+                onChange={() => {
+                  if (item.id && altVersions.current[item.id] === undefined)
+                    altVersions.current[item.id] = current.version
+                }}
                 onBlur={(e) => {
-                  if (e.target.value !== item.alt)
-                    update(
+                  if (e.target.value !== item.alt) {
+                    const id = item.id
+                    void update(
                       images.map((i, n) =>
                         n === index ? { ...i, alt: e.target.value } : i,
                       ),
-                    )
+                      (id && altVersions.current[id]) || current.version,
+                    )?.then((success) => {
+                      if (success && id) delete altVersions.current[id]
+                    })
+                  } else if (item.id) delete altVersions.current[item.id]
                 }}
               />
             </label>
@@ -1296,10 +1328,12 @@ function VariantManager({
   product: current,
   options,
   onChange,
+  onDirtyChange,
 }: {
   product: Product
   options: Metadata
-  onChange: (id: string | null, body: object) => Promise<void>
+  onChange: (id: string | null, body: object) => Promise<boolean>
+  onDirtyChange: (dirty: boolean) => void
 }) {
   const [editing, setEditing] = useState<string | null>(null),
     [sku, setSku] = useState(''),
@@ -1307,6 +1341,21 @@ function VariantManager({
     [size, setSize] = useState(''),
     [active, setActive] = useState(true),
     [error, setError] = useState('')
+  const [errorField, setErrorField] = useState<'sku' | 'color' | 'size' | null>(
+    null,
+  )
+  const skuInput = useRef<HTMLInputElement>(null)
+  const colorInput = useRef<HTMLSelectElement>(null)
+  const sizeInput = useRef<HTMLSelectElement>(null)
+  const origin = useRef<HTMLButtonElement | null>(null)
+  const editBaseline = useRef('')
+  const editVersions = useRef<{ product: number; variant: number } | null>(null)
+  const localDirty =
+    editing !== null &&
+    JSON.stringify([sku, color, size, active]) !== editBaseline.current
+  useEffect(() => {
+    onDirtyChange(localDirty)
+  }, [localDirty, onDirtyChange])
   const reset = () => {
     setEditing(null)
     setSku('')
@@ -1314,19 +1363,46 @@ function VariantManager({
     setSize('')
     setActive(true)
     setError('')
+    setErrorField(null)
   }
-  const edit = (v: Product['variants'][number]) => {
+  const cancel = () => {
+    if (localDirty && !confirm('Discard unsaved variant changes?')) return
+    reset()
+    origin.current?.focus()
+  }
+  const edit = (v: Product['variants'][number], button: HTMLButtonElement) => {
+    if (localDirty && !confirm('Discard unsaved variant changes?')) return
+    origin.current = button
+    editBaseline.current = JSON.stringify([
+      v.sku,
+      v.colorId ?? v.color.id,
+      v.sizeId ?? '',
+      v.active,
+    ])
+    editVersions.current = { product: current.version, variant: v.version ?? 0 }
     setEditing(v.id)
     setSku(v.sku)
     setColor(v.colorId ?? v.color.id)
     setSize(v.sizeId ?? '')
     setActive(v.active)
     setError('')
+    setErrorField(null)
+    skuInput.current?.focus()
   }
   const submit = () => {
     const normalized = sku.trim().toUpperCase()
     if (!/^[A-Z0-9][A-Z0-9._-]{0,79}$/.test(normalized) || !color || !size) {
       setError('Enter a valid SKU and choose a color and size.')
+      if (!/^[A-Z0-9][A-Z0-9._-]{0,79}$/.test(normalized)) {
+        setErrorField('sku')
+        skuInput.current?.focus()
+      } else if (!color) {
+        setErrorField('color')
+        colorInput.current?.focus()
+      } else {
+        setErrorField('size')
+        sizeInput.current?.focus()
+      }
       return
     }
     if (
@@ -1335,6 +1411,8 @@ function VariantManager({
       )
     ) {
       setError('This SKU is already used by this product.')
+      setErrorField('sku')
+      skuInput.current?.focus()
       return
     }
     if (
@@ -1343,6 +1421,8 @@ function VariantManager({
       )
     ) {
       setError('This color and size combination already exists.')
+      setErrorField('color')
+      colorInput.current?.focus()
       return
     }
     const selected = current.variants.find((v) => v.id === editing)
@@ -1351,17 +1431,31 @@ function VariantManager({
       return
     }
     setError('')
+    setErrorField(null)
     void onChange(editing, {
-      productVersion: current.version,
-      ...(selected ? { version: selected.version } : {}),
+      productVersion: editing ? editVersions.current?.product : current.version,
+      ...(selected ? { version: editVersions.current?.variant } : {}),
       sku: normalized,
       colorId: color,
       sizeId: size,
       active,
+    }).then((success) => {
+      if (success && editing) {
+        reset()
+        requestAnimationFrame(() => origin.current?.focus())
+      }
     })
   }
   return (
-    <div className={styles.variantManager}>
+    <div
+      className={styles.variantManager}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && editing) {
+          event.preventDefault()
+          cancel()
+        }
+      }}
+    >
       {current.variants.length ? (
         <ul>
           {current.variants.map((v) => (
@@ -1373,7 +1467,7 @@ function VariantManager({
               · {v.active ? 'Active' : 'Inactive'}{' '}
               <button
                 type="button"
-                onClick={() => edit(v)}
+                onClick={(event) => edit(v, event.currentTarget)}
                 aria-label={`Edit variant ${v.sku}`}
               >
                 Edit
@@ -1388,7 +1482,10 @@ function VariantManager({
       <label>
         SKU
         <input
+          ref={skuInput}
           value={sku}
+          aria-invalid={errorField === 'sku'}
+          aria-describedby={errorField === 'sku' ? 'variant-error' : undefined}
           maxLength={80}
           onChange={(e) => setSku(e.target.value)}
         />
@@ -1396,8 +1493,13 @@ function VariantManager({
       <label>
         Color
         <select
+          ref={colorInput}
           aria-label="Color"
           value={color}
+          aria-invalid={errorField === 'color'}
+          aria-describedby={
+            errorField === 'color' ? 'variant-error' : undefined
+          }
           onChange={(e) => setColor(e.target.value)}
         >
           <option value="">Select color</option>
@@ -1411,8 +1513,11 @@ function VariantManager({
       <label>
         Size
         <select
+          ref={sizeInput}
           aria-label="Size"
           value={size}
+          aria-invalid={errorField === 'size'}
+          aria-describedby={errorField === 'size' ? 'variant-error' : undefined}
           onChange={(e) => setSize(e.target.value)}
         >
           <option value="">Select size</option>
@@ -1432,13 +1537,17 @@ function VariantManager({
         Active
       </label>
       <p>Stock is read-only. New variants start with zero stock.</p>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p id="variant-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className={styles.imageControls}>
         <button type="button" onClick={submit}>
           {editing ? 'Save variant' : 'Add variant'}
         </button>
         {editing && (
-          <button type="button" onClick={reset}>
+          <button type="button" onClick={cancel}>
             Cancel
           </button>
         )}
