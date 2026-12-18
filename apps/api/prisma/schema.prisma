@@ -97,7 +97,29 @@ model Inventory {
   variantId String         @unique
   variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
   quantity  Int            @default(0)
+  version   Int            @default(1)
   updatedAt DateTime       @updatedAt
+  movements InventoryMovement[]
+}
+
+model InventoryMovement {
+  id             String    @id @default(cuid())
+  inventoryId    String
+  inventory      Inventory @relation(fields: [inventoryId], references: [id], onDelete: Restrict)
+  quantityBefore Int
+  adjustment     Int
+  quantityAfter  Int
+  reason         String
+  notes          String?
+  actorId        String?
+  actorKind      String
+  reference      String?
+  idempotencyKey String?
+  requestHash    String?
+  createdAt      DateTime  @default(now())
+
+  @@unique([actorId, idempotencyKey])
+  @@index([inventoryId, createdAt, id])
 }
 
 model ProductImage {

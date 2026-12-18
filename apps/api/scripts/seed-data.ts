@@ -251,7 +251,10 @@ export async function seedCatalogInTransaction(tx: Prisma.TransactionClient) {
           },
           update: {},
         })
-        await tx.inventory.upsert({
+        const existingInventory = await tx.inventory.findUnique({
+          where: { variantId },
+        })
+        const inventory = await tx.inventory.upsert({
           where: { variantId },
           create: {
             id: `seed-stock-${slug}-${color}${suffix}`,
@@ -260,6 +263,18 @@ export async function seedCatalogInTransaction(tx: Prisma.TransactionClient) {
           },
           update: {},
         })
+        if (!existingInventory) {
+          await tx.inventoryMovement.create({
+            data: {
+              inventoryId: inventory.id,
+              quantityBefore: 0,
+              adjustment: inventory.quantity,
+              quantityAfter: inventory.quantity,
+              reason: 'OPENING_BALANCE',
+              actorKind: 'SYSTEM',
+            },
+          })
+        }
       }
     }
     await tx.productImage.upsert({

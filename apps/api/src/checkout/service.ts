@@ -321,6 +321,24 @@ export async function placeOrder(
       },
       select: orderSelect,
     })
+    for (const item of reviewed.items) {
+      const inventory = await tx.inventory.findUniqueOrThrow({
+        where: { variantId: item.variantId },
+        select: { id: true, quantity: true },
+      })
+      await tx.inventoryMovement.create({
+        data: {
+          inventoryId: inventory.id,
+          quantityBefore: inventory.quantity + item.quantity,
+          adjustment: -item.quantity,
+          quantityAfter: inventory.quantity,
+          reason: 'CHECKOUT',
+          actorKind: 'CUSTOMER',
+          actorId: session.customerId,
+          reference: order.reference,
+        },
+      })
+    }
     await tx.customerCartItem.deleteMany({
       where: {
         customerId: session.customerId,

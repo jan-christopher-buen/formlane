@@ -54,6 +54,14 @@ it('seeds repeatedly without overwriting existing catalog content or inventory',
           data: { quantity: 37 },
         })
         await seedCatalogInTransaction(tx)
+        const stock = await tx.inventory.findUniqueOrThrow({
+          where: { variantId: variant.id },
+        })
+        const opening = await tx.inventoryMovement.findMany({
+          where: { inventoryId: stock.id, reason: 'OPENING_BALANCE' },
+        })
+        expect(opening).toHaveLength(1)
+        expect(opening[0]?.quantityAfter).not.toBe(37)
         expect(
           (
             await tx.product.findUniqueOrThrow({
