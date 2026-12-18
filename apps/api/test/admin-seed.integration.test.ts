@@ -25,7 +25,10 @@ it('manages seeded catalog IDs and preserves administrator changes on reseeding'
         const identity = await tx.$queryRaw<
           Array<{ name: string }>
         >`SELECT current_database() AS name`
-        if (identity[0]?.name !== 'formlane_test')
+        if (
+          identity[0]?.name !==
+          new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)
+        )
           throw new Error('Unexpected test database')
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(675224298)`
         const client = new Proxy(tx, {

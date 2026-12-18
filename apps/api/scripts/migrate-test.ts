@@ -14,7 +14,9 @@ try {
   const rows = await db.$queryRaw<
     Array<{ name: string }>
   >`SELECT current_database() AS name`
-  if (rows[0]?.name !== 'formlane_test')
+  if (
+    rows[0]?.name !== new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)
+  )
     throw new Error('Unexpected test database identity')
 } finally {
   await db.$disconnect()

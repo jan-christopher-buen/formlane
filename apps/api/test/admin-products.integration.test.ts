@@ -55,7 +55,10 @@ beforeAll(async () => {
   const identity = await db.$queryRaw<
     Array<{ name: string }>
   >`SELECT current_database() AS name`
-  if (identity[0]?.name !== 'formlane_test')
+  if (
+    identity[0]?.name !==
+    new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)
+  )
     throw new Error('Unexpected test database')
   category = await db.category.create({ data: { name: 'Test', slug: tag } })
   productType = await db.productType.create({

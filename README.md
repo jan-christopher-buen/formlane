@@ -40,7 +40,7 @@ REVOKE ALL ON DATABASE formlane_test FROM PUBLIC;
 \quit
 ```
 
-Use different passwords at the interactive prompts. Set `DATABASE_URL` in `apps/api/.env` to `postgresql://formlane_dev:<password>@127.0.0.1:5432/formlane_dev?schema=public`. Copy `apps/api/.env.test.example` to `apps/api/.env.test` and set `TEST_DATABASE_URL` to `postgresql://formlane_test:<password>@127.0.0.1:5432/formlane_test?schema=public`. URL-encode special characters in passwords. These files are ignored by Git and should remain private.
+Use different passwords at the interactive prompts. Set `DATABASE_URL` in `apps/api/.env` to `postgresql://formlane_dev:<password>@127.0.0.1:5432/formlane_dev?schema=public`. Copy `apps/api/.env.test.example` to `apps/api/.env.test` and use a separately created disposable database for `TEST_DATABASE_URL`; the persistent `formlane_test` database is not an integration-test target. URL-encode special characters in passwords. These files are ignored by Git and should remain private.
 
 ### Docker Compose
 
@@ -60,7 +60,7 @@ set +a
 npm run test:integration
 ```
 
-Both `DATABASE_URL` and `TEST_DATABASE_URL` must be valid PostgreSQL URLs with explicit hosts and the public schema. Write-capable test operations require a loopback test host. The test URL must name `formlane_test`, while the development URL must name a different database; only a single `schema` query parameter is supported. The integration command validates the target, verifies the connected database name, applies migrations, and runs tests using scoped fixtures. These checks do not prove server identity or role permissions: use dedicated credentials and database access controls as described above. Avoid sourcing environment files from untrusted sources.
+Both `DATABASE_URL` and `TEST_DATABASE_URL` must be valid PostgreSQL URLs with explicit hosts and the public schema. Write-capable test operations require a loopback test host. The test URL must name a disposable database matching `formlane_test_disposable_` followed by 8–32 lowercase letters or digits, while the development URL must name a different database; only a single `schema` query parameter is supported. The integration command validates the target, verifies the connected database name, applies migrations, and runs tests using scoped fixtures. Ledger-backed fixtures remain until the disposable database is destroyed. The name guard does not itself prove that a database is disposable; use a separate temporary instance or the Compose test service. These checks do not prove server identity or role permissions: use dedicated credentials and database access controls as described above. Avoid sourcing environment files from untrusted sources.
 
 ### Local email capture
 

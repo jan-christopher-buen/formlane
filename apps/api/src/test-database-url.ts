@@ -30,11 +30,12 @@ export function requireTestDatabaseUrl(
   const development = parseDatabaseUrl(developmentUrl)
   if (
     !['localhost', '127.0.0.1', '[::1]'].includes(test.hostname) ||
-    test.pathname !== '/formlane_test' ||
+    !/^\/formlane_test_disposable_[a-z0-9]{8,32}$/.test(test.pathname) ||
+    development.pathname === test.pathname ||
     development.pathname === '/formlane_test'
   ) {
     throw new Error(
-      'Integration tests require a separate database named formlane_test',
+      'Integration tests require a separately named disposable database',
     )
   }
   return url!

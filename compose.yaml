@@ -19,13 +19,17 @@ services:
     environment:
       POSTGRES_USER: formlane
       POSTGRES_PASSWORD: formlane
-      POSTGRES_DB: formlane_test
+      POSTGRES_DB: formlane_test_disposable_example123
     ports:
       - '127.0.0.1:5433:5432'
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U formlane -d formlane_test']
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U formlane -d formlane_test_disposable_example123',
+        ]
       interval: 5s
       timeout: 5s
       retries: 10

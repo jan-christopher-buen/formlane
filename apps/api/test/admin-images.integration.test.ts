@@ -51,7 +51,10 @@ beforeAll(async () => {
   const identity = await db.$queryRaw<
     Array<{ name: string }>
   >`SELECT current_database() AS name`
-  if (identity[0]?.name !== 'formlane_test')
+  if (
+    identity[0]?.name !==
+    new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)
+  )
     throw new Error('Unexpected test database')
   root = await mkdtemp(join(tmpdir(), 'formlane-image-integration-'))
   process.env.IMAGE_STORAGE_ROOT = root

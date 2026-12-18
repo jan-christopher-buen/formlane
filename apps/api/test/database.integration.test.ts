@@ -16,6 +16,8 @@ describe('database connectivity', () => {
     const result = await prisma.$queryRaw<
       Array<{ database: string }>
     >`SELECT current_database() AS database`
-    expect(result[0]?.database).toBe('formlane_test')
+    expect(result[0]?.database).toBe(
+      new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1),
+    )
   })
 })

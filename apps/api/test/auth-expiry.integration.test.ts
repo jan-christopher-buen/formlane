@@ -41,7 +41,10 @@ beforeAll(async () => {
   const rows = await db.$queryRaw<
     Array<{ name: string }>
   >`SELECT current_database() AS name`
-  if (rows[0]?.name !== 'formlane_test') throw new Error('Unexpected database')
+  if (
+    rows[0]?.name !== new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)
+  )
+    throw new Error('Unexpected database')
   csrf = (await agent.get('/api/auth/csrf')).body.csrfToken
 })
 afterAll(async () => {

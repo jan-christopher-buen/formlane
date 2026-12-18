@@ -29,7 +29,10 @@ async function isolated(
         const identity = await tx.$queryRaw<
           Array<{ name: string }>
         >`SELECT current_database() AS name`
-        if (identity[0]?.name !== 'formlane_test')
+        if (
+          identity[0]?.name !==
+          new URL(process.env.TEST_DATABASE_URL!).pathname.slice(1)
+        )
           throw new Error('Unexpected test database')
         const client = new Proxy(tx, {
           get(target, key, receiver) {
