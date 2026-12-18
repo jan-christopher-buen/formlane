@@ -61,6 +61,7 @@ it('seeds repeatedly without overwriting existing catalog content or inventory',
           where: { inventoryId: stock.id, reason: 'OPENING_BALANCE' },
         })
         expect(opening).toHaveLength(1)
+        expect(opening[0]?.resultingVersion).toBe(1)
         expect(opening[0]?.quantityAfter).not.toBe(37)
         expect(
           (

@@ -1,12 +1,12 @@
-import { removeFixtureMovements } from './cleanup-inventory.js'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient, type Prisma } from '@prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 import request from 'supertest'
 import { createApp } from '../src/app.js'
 import { digest, opaqueToken } from '../src/auth/security.js'
 import { requireTestDatabaseUrl } from '../src/test-database-url.js'
+import { adjust } from '../src/admin/inventory/service.js'
 
 const url = requireTestDatabaseUrl(
   process.env.TEST_DATABASE_URL,
@@ -108,15 +108,14 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   try {
-    await removeFixtureMovements(db, [variantId], adminId)
     await db.customer.deleteMany({
       where: { id: { in: [adminId, customerId] } },
     })
-    await db.product.deleteMany({ where: { id: productId } })
-    await db.category.deleteMany({ where: { id: categoryId } })
-    await db.productType.deleteMany({ where: { id: typeId } })
-    await db.color.deleteMany({ where: { id: colorId } })
-    await db.size.deleteMany({ where: { id: sizeId } })
+    // Retain ledger-backed fixture until the disposable database is dropped.
+    await db.product.updateMany({
+      where: { id: productId },
+      data: { status: 'ARCHIVED' },
+    })
   } finally {
     await db.$disconnect()
   }
@@ -205,6 +204,22 @@ describe('admin inventory', () => {
       `/api/auth/admin/inventory?search=${tag}&category=${categoryId}&stock=in`,
     )
     expect(listing.body.pagination.total).toBe(1)
+    for (const special of ['%', '_', '\\']) {
+      const literal = await get(
+        `/api/auth/admin/inventory?category=${categoryId}&search=${encodeURIComponent(special)}`,
+      )
+      expect(literal.body.pagination.total).toBe(0)
+    }
+    await db.product.update({
+      where: { id: productId },
+      data: { name: `Literal %_\\ ${tag}` },
+    })
+    for (const special of ['%', '_', '\\']) {
+      const literal = await get(
+        `/api/auth/admin/inventory?category=${categoryId}&search=${encodeURIComponent(special)}`,
+      )
+      expect(literal.body.pagination.total).toBe(1)
+    }
   })
   it('serializes concurrent stale adjustments', async () => {
     const initial = (await get(path())).body.data
@@ -214,6 +229,116 @@ describe('admin inventory', () => {
     ])
     expect(results.map((r) => r.status).sort()).toEqual([200, 409])
   })
+  it('deduplicates simultaneous identical submissions and orders history by version', async () => {
+    const initial = (await get(path())).body.data
+    const input = body(initial.version, 1)
+    const results = await Promise.all([
+      post(`${path()}/adjustments`).send(input),
+      post(`${path()}/adjustments`).send(input),
+    ])
+    expect(results.map((r) => r.status)).toEqual([200, 200])
+    expect(results.map((r) => r.body.data.replayed).sort()).toEqual([
+      false,
+      true,
+    ])
+    const conflict = await post(`${path()}/adjustments`).send({
+      ...input,
+      adjustment: 2,
+    })
+    expect(conflict.status).toBe(409)
+    const detail = await get(path())
+    const versions = detail.body.movements.map(
+      (m: { resultingVersion: number }) => m.resultingVersion,
+    )
+    expect(versions).toEqual([...versions].sort((a, b) => b - a))
+    expect(new Set(versions).size).toBe(versions.length)
+  })
+  it('rejects simultaneous conflicting payloads sharing an idempotency key', async () => {
+    const initial = (await get(path())).body.data
+    const input = body(initial.version, 1)
+    const responses = await Promise.all([
+      post(`${path()}/adjustments`).send(input),
+      post(`${path()}/adjustments`).send({ ...input, adjustment: 2 }),
+    ])
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200, 409,
+    ])
+    const winner = responses.find((response) => response.status === 200)!
+    expect((await get(path())).body.data.quantity).toBe(
+      winner.body.data.inventory.quantity,
+    )
+    expect(
+      await db.inventoryMovement.count({
+        where: { actorId: adminId, idempotencyKey: input.idempotencyKey },
+      }),
+    ).toBe(1)
+  })
+  for (const model of ['inventoryMovement', 'adminActivity'] as const) {
+    it(`rolls back the real adjustment when ${model} insertion fails`, async () => {
+      const session = await db.customerSession.findFirstOrThrow({
+        where: { customerId: adminId },
+      })
+      const before = await db.inventory.findUniqueOrThrow({
+        where: { variantId },
+      })
+      const count = await db.inventoryMovement.count({
+        where: { inventoryId: before.id },
+      })
+      const activities = await db.adminActivity.count({
+        where: { actorId: adminId },
+      })
+      const input = body(before.version, 1)
+      const faulty = new Proxy(db, {
+        get(target, key, receiver) {
+          if (key !== '$transaction') return Reflect.get(target, key, receiver)
+          return (fn: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+            db.$transaction((tx) =>
+              fn(
+                new Proxy(tx, {
+                  get(inner, property, proxy) {
+                    if (property !== model)
+                      return Reflect.get(inner, property, proxy)
+                    return new Proxy(Reflect.get(inner, property, proxy), {
+                      get(delegate, method, delegated) {
+                        if (method === 'create')
+                          return () => {
+                            throw new Error('injected failure')
+                          }
+                        return Reflect.get(delegate, method, delegated)
+                      },
+                    })
+                  },
+                }),
+              ),
+            )
+        },
+      }) as PrismaClient
+      await expect(
+        adjust(
+          faulty,
+          { id: session.id, customerId: adminId },
+          variantId,
+          input,
+        ),
+      ).rejects.toThrow('injected failure')
+      expect(
+        await db.inventory.findUniqueOrThrow({ where: { variantId } }),
+      ).toMatchObject({ quantity: before.quantity, version: before.version })
+      expect(
+        await db.inventoryMovement.count({ where: { inventoryId: before.id } }),
+      ).toBe(count)
+      expect(
+        await db.adminActivity.count({ where: { actorId: adminId } }),
+      ).toBe(activities)
+      const retried = await adjust(
+        db,
+        { id: session.id, customerId: adminId },
+        variantId,
+        input,
+      )
+      expect(retried.replayed).toBe(false)
+    })
+  }
   it('rolls back quantity and version when movement insertion fails', async () => {
     const before = await db.inventory.findUniqueOrThrow({
       where: { variantId },
@@ -230,6 +355,7 @@ describe('admin inventory', () => {
             quantityBefore: before.quantity,
             adjustment: 1,
             quantityAfter: before.quantity + 2,
+            resultingVersion: before.version + 1,
             reason: 'Invalid',
             actorKind: 'ADMIN',
             actorId: adminId,

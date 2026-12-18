@@ -109,6 +109,7 @@ model InventoryMovement {
   quantityBefore Int
   adjustment     Int
   quantityAfter  Int
+  resultingVersion Int?
   reason         String
   notes          String?
   actorId        String?
@@ -119,6 +120,7 @@ model InventoryMovement {
   createdAt      DateTime  @default(now())
 
   @@unique([actorId, idempotencyKey])
+  @@unique([inventoryId, resultingVersion])
   @@index([inventoryId, createdAt, id])
 }
 

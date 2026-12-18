@@ -270,6 +270,7 @@ export async function seedCatalogInTransaction(tx: Prisma.TransactionClient) {
               quantityBefore: 0,
               adjustment: inventory.quantity,
               quantityAfter: inventory.quantity,
+              resultingVersion: inventory.version,
               reason: 'OPENING_BALANCE',
               actorKind: 'SYSTEM',
             },

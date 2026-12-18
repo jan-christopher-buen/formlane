@@ -324,7 +324,7 @@ export async function placeOrder(
     for (const item of reviewed.items) {
       const inventory = await tx.inventory.findUniqueOrThrow({
         where: { variantId: item.variantId },
-        select: { id: true, quantity: true },
+        select: { id: true, quantity: true, version: true },
       })
       await tx.inventoryMovement.create({
         data: {
@@ -332,6 +332,7 @@ export async function placeOrder(
           quantityBefore: inventory.quantity + item.quantity,
           adjustment: -item.quantity,
           quantityAfter: inventory.quantity,
+          resultingVersion: inventory.version,
           reason: 'CHECKOUT',
           actorKind: 'CUSTOMER',
           actorId: session.customerId,

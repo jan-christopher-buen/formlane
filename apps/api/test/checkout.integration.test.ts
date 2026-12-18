@@ -1,13 +1,13 @@
-import { removeFixtureMovements } from './cleanup-inventory.js'
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient, type Prisma } from '@prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 import request from 'supertest'
 import { createApp } from '../src/app.js'
 import { digest, opaqueToken } from '../src/auth/security.js'
 import { requireTestDatabaseUrl } from '../src/test-database-url.js'
 import { adjust } from '../src/admin/inventory/service.js'
+import { ProductError } from '../src/admin/products/errors.js'
 
 const url = requireTestDatabaseUrl(
   process.env.TEST_DATABASE_URL,
@@ -163,12 +163,11 @@ afterAll(async () => {
     await removeOrders()
     await db.customer.deleteMany({ where: { id: { in: users } } })
     await db.discount.deleteMany({ where: { id: tag + 'discount' } })
-    await removeFixtureMovements(db, [tag + 'variant'])
-    await db.product.deleteMany({ where: { id: tag + 'product' } })
-    await db.category.deleteMany({ where: { id: tag + 'cat' } })
-    await db.productType.deleteMany({ where: { id: tag + 'type' } })
-    await db.color.deleteMany({ where: { id: tag + 'color' } })
-    await db.size.deleteMany({ where: { id: tag + 'size' } })
+    // Retain ledger-backed fixture until the disposable database is dropped.
+    await db.product.updateMany({
+      where: { id: tag + 'product' },
+      data: { status: 'ARCHIVED' },
+    })
   } finally {
     await db.$disconnect()
   }
@@ -403,6 +402,13 @@ describe('checkout and orders', () => {
       adjustment: -1,
       quantityAfter: 0,
     })
+    expect(movements[0]?.resultingVersion).toBe(
+      (
+        await db.inventory.findUniqueOrThrow({
+          where: { variantId: tag + 'variant' },
+        })
+      ).version,
+    )
     expect(
       (
         await db.inventory.findUniqueOrThrow({
@@ -444,8 +450,12 @@ describe('checkout and orders', () => {
           idempotencyKey: randomUUID(),
         }),
       ])
-      const orderStatus =
-        order.status === 'fulfilled' ? order.value.status : 500
+      if (order.status === 'rejected') throw order.reason
+      if (adjustment.status === 'rejected') {
+        expect(adjustment.reason).toBeInstanceOf(ProductError)
+        expect(adjustment.reason.status).toBe(409)
+      }
+      const orderStatus = order.value.status
       expect(
         [orderStatus, adjustment.status === 'fulfilled' ? 200 : 409].sort(),
       ).toEqual([200, 409])
@@ -456,6 +466,20 @@ describe('checkout and orders', () => {
           })
         ).quantity,
       ).toBe(0)
+      const reference = orderStatus === 200 ? order.value.body.reference : null
+      expect(await db.order.count({ where: { customerId: users[0] } })).toBe(
+        orderStatus === 200 ? 1 : 0,
+      )
+      expect(
+        await db.inventoryMovement.count({
+          where: {
+            inventoryId: stock.id,
+            ...(reference
+              ? { reference }
+              : { actorId: users[1], reason: 'Count' }),
+          },
+        }),
+      ).toBe(1)
     } finally {
       await db.customer.update({
         where: { id: users[1] },
@@ -505,17 +529,48 @@ describe('checkout and orders', () => {
   it('rolls back inventory and cart changes if order insertion fails', async () => {
     await cart(users[0]!)
     const p = (await preview(a)).body
-    const fn = `${tag}fail`
-    const trigger = `${tag}trigger`
-    await db.$executeRawUnsafe(
-      `CREATE FUNCTION "${fn}"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."customerId" = '${users[0]}' THEN RAISE EXCEPTION 'injected test failure'; END IF; RETURN NEW; END $$`,
-    )
-    await db.$executeRawUnsafe(
-      `CREATE TRIGGER "${trigger}" BEFORE INSERT ON "Order" FOR EACH ROW EXECUTE FUNCTION "${fn}"()`,
-    )
-    try {
+    const faulty = new Proxy(db, {
+      get(target, key, receiver) {
+        if (key !== '$transaction') return Reflect.get(target, key, receiver)
+        return (fn: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+          db.$transaction((tx) =>
+            fn(
+              new Proxy(tx, {
+                get(inner, property, proxy) {
+                  if (property !== 'order')
+                    return Reflect.get(inner, property, proxy)
+                  return new Proxy(Reflect.get(inner, property, proxy), {
+                    get(delegate, method, delegated) {
+                      if (method === 'create')
+                        return () => {
+                          throw new Error('injected test failure')
+                        }
+                      return Reflect.get(delegate, method, delegated)
+                    },
+                  })
+                },
+              }),
+            ),
+          )
+      },
+    }) as PrismaClient
+    const faultyApp = createApp(faulty, {
+      baseUrl: 'http://localhost:5173',
+      mailer: { async send() {} },
+    })
+    {
       expect(
-        (await a.post('/api/auth/checkout/orders').send(payload(p))).status,
+        (
+          await request(faultyApp)
+            .post('/api/auth/checkout/orders')
+            .set(
+              'Cookie',
+              `formlane_session=${tokens[0]}; formlane_csrf=${csrf}`,
+            )
+            .set('Origin', 'http://localhost:5173')
+            .set('X-CSRF-Token', csrf)
+            .send(payload(p))
+        ).status,
       ).toBe(500)
       expect(
         (
@@ -528,9 +583,6 @@ describe('checkout and orders', () => {
         await db.customerCartItem.count({ where: { customerId: users[0] } }),
       ).toBe(1)
       expect(await db.order.count({ where: { customerId: users[0] } })).toBe(0)
-    } finally {
-      await db.$executeRawUnsafe(`DROP TRIGGER "${trigger}" ON "Order"`)
-      await db.$executeRawUnsafe(`DROP FUNCTION "${fn}"()`)
     }
   })
 })

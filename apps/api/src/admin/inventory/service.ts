@@ -38,10 +38,18 @@ export async function list(db: PrismaClient, session: Session, q: ListQuery) {
         ...(q.search
           ? {
               OR: [
-                { sku: { contains: q.search, mode: 'insensitive' } },
+                {
+                  sku: {
+                    contains: q.search.replace(/[\\%_]/g, '\\$&'),
+                    mode: 'insensitive',
+                  },
+                },
                 {
                   product: {
-                    name: { contains: q.search, mode: 'insensitive' },
+                    name: {
+                      contains: q.search.replace(/[\\%_]/g, '\\$&'),
+                      mode: 'insensitive',
+                    },
                   },
                 },
               ],
@@ -93,12 +101,16 @@ export async function detail(
       include,
     })
     if (!data) return { data: null }
-    const movements = await tx.inventoryMovement.findMany({
-      where: { inventoryId: data.id },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      skip: (page - 1) * limit,
-      take: limit,
+    // Legacy changes have unknown versions but necessarily follow opening
+    // version 1 and precede all changes written after this migration.
+    const ids = await tx.$queryRaw<
+      Array<{ id: string }>
+    >`SELECT id FROM "InventoryMovement" WHERE "inventoryId" = ${data.id} ORDER BY COALESCE("resultingVersion", 2) DESC, "createdAt" DESC, id DESC OFFSET ${(page - 1) * limit} LIMIT ${limit}`
+    const rows = await tx.inventoryMovement.findMany({
+      where: { id: { in: ids.map((row) => row.id) } },
     })
+    const byId = new Map(rows.map((row) => [row.id, row]))
+    const movements = ids.map((row) => byId.get(row.id)!)
     const total = await tx.inventoryMovement.count({
       where: { inventoryId: data.id },
     })
@@ -166,6 +178,7 @@ export async function adjust(
         quantityBefore: before.quantity,
         adjustment: input.adjustment,
         quantityAfter: quantity,
+        resultingVersion: inventory.version,
         reason: input.reason,
         notes: input.notes || null,
         actorKind: 'ADMIN',
