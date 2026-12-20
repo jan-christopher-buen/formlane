@@ -301,10 +301,12 @@ model Order {
   discountCode   String?
   paymentStatus  PaymentStatus        @default(SIMULATED)
   status         OrderStatus          @default(CONFIRMED)
+  version        Int                  @default(1)
   createdAt      DateTime             @default(now())
   items          OrderItem[]
   history        OrderStatusHistory[]
   redemption     DiscountRedemption?
+  adminTransitions OrderAdminTransition[]
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt, id])
@@ -348,9 +350,26 @@ model OrderStatusHistory {
   orderId   String
   order     Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
   status    OrderStatus
+  actorId   String?
+  reason    String?
   createdAt DateTime    @default(now())
 
   @@index([orderId, createdAt])
+}
+
+model OrderAdminTransition {
+  id             String      @id @default(cuid())
+  orderId        String
+  order          Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  actorId        String
+  idempotencyKey String
+  requestHash    String
+  status         OrderStatus
+  version        Int
+  createdAt      DateTime    @default(now())
+
+  @@unique([actorId, idempotencyKey])
+  @@index([orderId])
 }
 
 model CheckoutAbandonment {

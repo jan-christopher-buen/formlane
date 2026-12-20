@@ -5,6 +5,7 @@ import { listActivity } from './activity.js'
 import { dashboard, dashboardRange } from './dashboard.js'
 import { registerProducts } from './products/router.js'
 import { registerInventory } from './inventory/router.js'
+import { registerOrders } from './orders/router.js'
 
 type Session = Prisma.CustomerSessionGetPayload<{ include: { customer: true } }>
 const pagination = z
@@ -22,6 +23,7 @@ export function registerAdmin(
 ) {
   registerProducts(router, db, session)
   registerInventory(router, db, session)
+  registerOrders(router, db, session)
   router.get('/admin/dashboard', async (req, res) => {
     const current = await session(req)
     if (!current) {
