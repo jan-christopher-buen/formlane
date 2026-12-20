@@ -25,7 +25,7 @@ The application should be responsive, keyboard accessible, maintainable, and tes
 - A visitor can browse the storefront and public catalog on mobile and desktop, including search and product availability.
 - `GET /api/health` returns HTTP 200 with `{"status":"ok"}`; an unknown route returns JSON with HTTP 404.
 - Unit tests run without a database; database integration tests use a separate test database.
-- A verified customer can select an in-stock variant, complete a sandbox order, and review owned order history; administrator dashboard analytics, activity retrieval and product management APIs are available; the product management UI and other administrative tools remain planned.
+- A verified customer can select an in-stock variant, complete a sandbox order, and review owned order history; administrator dashboard analytics, activity retrieval, product and inventory management, and order management APIs are available; order and discount management interfaces remain planned.
 
 ## Scope and roadmap
 
@@ -42,3 +42,5 @@ The MVP excludes real payment processing, live fulfillment integrations, and pro
 ## Assumptions and open decisions
 
 The initial product is assumed to serve one retailer. The sandbox uses Philippine pesos, standard shipping, WELCOME10, and no inventory reservation. Decisions remain on tax, returns, real payment providers, accessibility targets, data retention, and operational ownership. Roadmap order and measurable business goals are provisional.
+
+Administrator order APIs support protected listing and details, versioned lifecycle transitions and atomic cancellation stock restoration. Cancelled orders retain their historical snapshots and discount redemption; they do not contribute to dashboard sales or eligible order counts. An order-management interface remains future work.
